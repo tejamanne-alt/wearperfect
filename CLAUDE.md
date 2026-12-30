@@ -91,8 +91,11 @@ Photo works everywhere: phones open the share sheet (Save Image), computers down
   moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step.
 
 ## Online
-The app is a Vercel project linked to this repository: a push to `main` updates the site. `.vercelignore`
-keeps everything the app does not load off it. There is no build step.
+https://wearperfect.vercel.app is the Vercel project `wearperfect` (team `astralumen`). It is NOT linked to
+this repository yet, because Vercel's GitHub app is not installed on the owner's GitHub account. Until it is, a
+push does not update the site: each deployment is a small build script that downloads one commit from
+GitHub and keeps `index.html`, `css`, `js`, `fonts` and `models`. Once linked, a push to `main` updates it, and
+`vercel.json` and `.vercelignore` do the same job. The app itself has no build step.
 
 ## Not done
 See "Not done" in `README.md`.
