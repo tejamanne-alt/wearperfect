@@ -50,7 +50,7 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 
 ## Tested so far
 - The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px, with a stand-in
-  for the artifact database and downloads. It has not been tried by real first-time users.
+  for the artifact database and downloads, and as an ordinary web page without them. It has not been tried by real first-time users.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
   development mannequins. On the Meshy pair the files pass the in-app checker apart from the

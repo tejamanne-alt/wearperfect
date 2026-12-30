@@ -275,14 +275,26 @@
   const stage = WP.createStage($('view'), placeMarkers);
   if (!stage) { $('nogl').hidden = false; document.querySelector('.tools').hidden = true; }
   let dots = [];
+  /* Each name sits beside its dot, on the outer side, so it covers neither the face nor the tape.
+     A name that would land on another one, or on the Save button, moves down; a line leads back to the dot. */
   function placeMarkers() {
-    if (!stage) return;
-    const width = $('stage').clientWidth;
-    dots.forEach(d => {
-      const p = stage.project(d.at);
+    if (!stage || !dots.length) return;
+    const width = $('stage').clientWidth, behind = Math.cos(stage.view.yaw) < 0, save = $('quickSave'), reach = 13;
+    const taken = save.offsetWidth ? [{ x: save.offsetLeft, y: save.offsetTop, w: save.offsetWidth, h: save.offsetHeight }] : [];
+    dots.map(d => ({ d, p: stage.project(d.at), w: d.tag.offsetWidth, h: d.tag.offsetHeight })).sort((a, b) => a.p.y - b.p.y).forEach(({ d, p, w, h }) => {
+      const fitsLeft = p.x - reach - w >= 4, fitsRight = p.x + reach + w <= width - 4;
+      let left = WP.LEFT_TAGS.includes(d.key) !== behind;
+      if (left ? !fitsLeft && fitsRight : !fitsRight && fitsLeft) left = !left;
+      const at = { x: left ? p.x - reach - w : p.x + reach, y: p.y - h / 2, w, h };
+      if (p.y > 0) at.y = Math.max(4, at.y);
+      for (let hit; (hit = taken.find(o => at.x < o.x + o.w + 3 && o.x < at.x + w + 3 && at.y < o.y + o.h + 3 && o.y < at.y + h + 3));) at.y = hit.y + hit.h + 3.01;
+      taken.push(at);
+      const dx = left ? -reach : reach, dy = at.y + h / 2 - p.y;
       d.el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)';
+      d.tag.style.transform = 'translate(' + (at.x - p.x).toFixed(1) + 'px,' + (at.y - p.y).toFixed(1) + 'px)';
+      d.line.style.width = Math.hypot(dx, dy).toFixed(1) + 'px';
+      d.line.style.transform = 'rotate(' + Math.atan2(dy, dx).toFixed(3) + 'rad)';
       d.el.classList.toggle('far', p.far);
-      d.el.classList.toggle('flip', p.x > width * 0.55);
     });
   }
   const PART = { height: 'Height', chest: 'Chest', bust: 'Bust', waist: 'Waist', hip: 'Hips', shoulder: 'Shoulders', inseam: 'Inside leg', thigh: 'Thigh' };
@@ -293,8 +305,9 @@
     (state.guide ? [state.guide] : [chestKey(), 'waist', 'hip', 'shoulder', 'inseam', 'thigh']).forEach(key => {
       const at = stage.anchor(key, s, state.presentation);
       if (!at) return;
-      const el = h('div', { class: 'dot', 'data-key': key }, h('span', {}, state.guide ? 'Measure here: ' + PART[key].toLowerCase() : PART[key] + ' ' + fmt(key, state.meas[key])));
-      box.append(el); dots.push({ el, at });
+      const tag = h('span', {}, state.guide ? 'Measure here: ' + PART[key].toLowerCase() : PART[key] + ' ' + fmt(key, state.meas[key])), line = h('i', {});
+      const el = h('div', { class: 'dot', 'data-key': key }, line, tag);
+      box.append(el); dots.push({ key, el, tag, line, at });
     });
     placeMarkers();
   }
@@ -422,7 +435,7 @@
       $('stage').classList.toggle('measuring', roomy);
       stage.view.reserve = roomy ? 8 : small ? 40 : 62;
       if (roomy) stage.view.head = 4;
-      const tapes = !two && state.fit === 'tape' ? [chestKey(), 'waist', 'hip', 'thigh'] : [];
+      const tapes = !two && state.fit === 'tape' ? ['shoulder', chestKey(), 'waist', 'hip', 'thigh'] : [];
       const marked = state.guide || state.focus;
       if (!two && marked && !tapes.includes(marked)) tapes.push(marked);
       stage.setTapes(tapes, s, pres);
@@ -884,6 +897,23 @@
   }
 
   /* ---------- Picture buttons ---------- */
+  /* On an ordinary web page the browser saves the file itself. A phone or tablet opens its share
+     sheet for a picture, which is where "Save Image" is; anything else becomes a normal download. */
+  const browserSave = {
+    async save({ filename, data }) {
+      const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/json' });
+      if (blob.type.startsWith('image/') && matchMedia('(pointer:coarse)').matches && navigator.canShare) {
+        const files = [new File([blob], filename, { type: blob.type })];
+        if (navigator.canShare({ files })) {
+          try { return await navigator.share({ files }); }
+          catch (e) { if (e && e.name === 'AbortError') return; /* closed by the person; any other trouble falls through to a download */ }
+        }
+      }
+      const url = URL.createObjectURL(blob), a = h('a', { href: url, download: filename });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  };
   async function saveFile(filename, data) {
     try { await downloads.save({ filename, data }); } catch (e) { if (!e || e.code !== 'declined') toast('The file was not saved.'); }
   }
@@ -906,7 +936,7 @@
       if (tool === 'in') stage.zoom(1.2);
       if (tool === 'out') stage.zoom(1 / 1.2);
       if (tool === 'reset') { stage.reset(); state.focus = null; update3d(); }
-      if (tool === 'shot') stage.snapshot(blob => blob && saveFile('wearperfect-' + state.code + '.png', blob));
+      if (tool === 'shot') stage.snapshot(blob => blob && saveFile('wearperfect-photo.png', blob));
     }));
   }
   function applyTheme() {
@@ -927,7 +957,7 @@
     const use = async n => { try { return window.claude && window.claude.use ? await window.claude.use(n) : null; } catch (e) { return null; } };
     const fallback = setTimeout(() => { if (!storageReady) { saved = localLoad(); storageReady = true; if (state.view === 'saved') render(); } }, 8000);
     const [d, user, dl] = await Promise.all([use('db'), use('user'), use('downloads')]);
-    downloads = dl;
+    downloads = dl || (window.claude ? null : browserSave);   /* a Claude page without the permission cannot save files */
     if (downloads && stage) document.querySelectorAll('[data-tool=shot]').forEach(b => { b.hidden = false; });
     if (d && user) {
       try { uid = await user.id(); canEdit = !!(await user.canEdit()); } catch (e) { uid = null; }

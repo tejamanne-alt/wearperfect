@@ -3,6 +3,9 @@
   'use strict';
   const WP = root.WP, THREE = root.THREE;
 
+  /* Measurements named on the left of the figure; the rest are named on the right. */
+  WP.LEFT_TAGS = ['waist', 'hip', 'thigh'];
+
   WP.createStage = function (canvas, onFrame) {
     if (!THREE) return null;
     let renderer;
@@ -172,9 +175,12 @@
         slotA.rotation.y = slotB.rotation.y = view.yaw;
         // Keep the height labels inside narrow stages without sliding the ruler into the figure.
         const halfWide = tan * camera.aspect * (dist * view.zoom + 30);
-        const room = halfWide - 22, nearest = view.spread + 38;
+        /* On a small stage the numbers grow and the ruler stands further off, clear of the names. */
+        const px = h / 2 / (tan * dist), big = Math.max(1, Math.min(2.1, 2 / px));
+        ruler.children.forEach(o => { if (o.isSprite) { o.scale.set(18 * big, 9 * big, 1); o.position.x = -10 * big; } });
+        const room = halfWide - 22 * big, nearest = view.spread + 38;
         ruler.visible = view.ruler && (!view.spread || room >= nearest);
-        ruler.position.set(-Math.max(nearest, Math.min(view.spread + 68, room)), 0, -30);
+        ruler.position.set(-Math.max(nearest, Math.min(view.spread + Math.max(68, 124 / px), room)), 0, -30);
         renderer.render(scene, camera);
         if (onFrame) onFrame();
       });
@@ -231,8 +237,9 @@
       const ring = pts => ({ pts, closed: true, n: [0, 1, 0] });
       if (torsoIndex[key] !== undefined) return ring(P(grow(f.torso[torsoIndex[key]], 0.9), 72));
       const legKey = f.leg.findIndex(s => s.key === key);
-      if (legKey >= 0 && f.legRing) { const r = f.legKeys[legKey]; return ring(f.legRing(1, r.y, r.a * Math.PI * 2 + 0.8 * Math.PI * 2, 48)); }
-      if (legKey >= 0) { const r = f.legKeys[legKey]; return ring(P({ y: r.y, a: r.a + 0.8, b: r.b + 0.8, n: 2, cz: r.cz }, 48).map(p => [p[0] + r.x, p[1], p[2]])); }
+      const leg = key === 'thigh' ? -1 : 1;   /* its name goes on the left, with waist and hips */
+      if (legKey >= 0 && f.legRing) { const r = f.legKeys[legKey]; return ring(f.legRing(leg, r.y, r.a * Math.PI * 2 + 0.8 * Math.PI * 2, 48)); }
+      if (legKey >= 0) { const r = f.legKeys[legKey]; return ring(P({ y: r.y, a: r.a + 0.8, b: r.b + 0.8, n: 2, cz: r.cz }, 48).map(p => [p[0] + r.x * leg, p[1], p[2]])); }
       const circle = (c, u, v, r) => Array.from({ length: 48 }, (_, i) => { const t = i / 48 * Math.PI * 2; return [0, 1, 2].map(k => c[k] + u[k] * Math.cos(t) * r + v[k] * Math.sin(t) * r); });
       if (key === 'neck' && f.neckRing) return ring(P(grow(f.neckRing(f.y.neck + (f.H * 0.855 - f.y.neck) * 0.7), 0.6), 72));
       if (key === 'neck') return ring(circle([0, f.y.neck + (f.H * 0.87 - f.y.neck) * 0.45, f.cz(f.y.neck, -0.8)], [1, 0, 0], [0, 0, 1], f.neckR + 0.6));
@@ -248,6 +255,7 @@
       if (key === 'legLength') return line([hipRing.a + 9, 0, 0], [hipRing.a + 4, f.I + 9, 0]);
       if (key === 'torsoLength') return line([0, f.I, front], [0, f.y.neck, front]);
       if (key === 'armLength') return line(along(0, f.upR + 1.5), along(f.L, f.m.wrist / 6 + 1.5), ax.v);
+      if ((key === 'shoulder' || key === 'shoulderSlope') && f.shoulderLine) return { pts: f.shoulderLine(0.9), closed: false, n: [0, 0.6, -0.8] };
       if (key === 'shoulder' || key === 'shoulderSlope') return line([-f.sw / 2, f.y.shoulder + 3.5, f.torso[7].cz], [f.sw / 2, f.y.shoulder + 3.5, f.torso[7].cz], [0, 1, 0]);
       if (key === 'backWidth') { const r = f.torso[6], z = r.cz - r.b - 1; return line([-f.m.backWidth / 2, r.y, z], [f.m.backWidth / 2, r.y, z], [0, 1, 0]); }
       return null;
@@ -308,11 +316,10 @@
         if (key === 'inseam') return [0, f.I * 0.55, 3];
         const path = tapePath(key, shape, presentation);
         if (!path) return null;
-        if (key === 'shoulder') { const e = path.pts[1]; return [e[0] - 1, e[1] - 1, e[2] + 8]; }
+        if (key === 'shoulder') return path.pts.reduce((a, b) => (b[0] > a[0] ? b : a));
         if (!path.closed) return path.pts[1];
-        /* front, towards one side; thigh and waist use the other side so the tags do not collide */
-        const side = key === 'waist' || key === 'thigh' ? -1 : 1;
-        if (key === 'thigh') return path.pts.reduce((a, b) => (b[2] > a[2] ? b : a)).map((v, i) => (i === 0 ? -v : v));
+        /* front, towards the side where its name goes */
+        const side = WP.LEFT_TAGS.includes(key) ? -1 : 1;
         return path.pts.reduce((a, b) => (b[0] * side * 0.8 + b[2] > a[0] * side * 0.8 + a[2] ? b : a));
       },
       /* Screen position of a body point, and whether it is round the back. */

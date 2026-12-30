@@ -10,6 +10,7 @@ Plain HTML, CSS and JavaScript with no build step, and three.js r128 from jsDeli
     npm test                    # logic checks
     pip install -r requirements.txt && python3 -m playwright install chromium
     npm run test:ui             # browser walk-through; screenshots go to /tmp/wearperfect-shots
+    python3 tests/ui.py web 390 # only some parts; parts can run at the same time
 
 Set `CHROME` to use a particular browser and `THREE_DIR` to use another copy of three.
 Database checks need a throwaway local Postgres; the command is in `README.md`.
@@ -71,14 +72,12 @@ one scale (`FRAME_HEIGHT` in `js/scene.js`), so height differences show. Not yet
 iPhone, though that is what the owner mostly uses.
 
 The owner also has a private copy hosted as a Claude artifact. Changes here do not reach it.
-Outside that host, saved looks stay in the browser, and the Photo button and the shared staff
-library are unavailable.
+Outside that host, saved looks stay in the browser and the shared staff library is unavailable.
+Photo works everywhere: phones open the share sheet (Save Image), computers download the picture.
 
 ## Known issues
-- The blue shoulder-width ruler floats above the shoulders.
 - Dark shapes show through the translucent head in the "Tight spots" view.
 - Dress armholes are a little rough.
-- On a phone, the shoulder label overlaps the face in the "Measure" view.
 - A slider step takes about 29 ms to reshape the figure.
 
 ## Not done

@@ -5,7 +5,7 @@
   'use strict';
   const WP = root.WP = root.WP || (typeof require !== 'undefined' ? require('./body.js') : {});
   const { clamp, lerp, TAU } = WP.util;
-  const { loft, ringPoints, perimeter, SEG } = WP.geo;
+  const { loft, ringPoint, ringPoints, perimeter, SEG } = WP.geo;
 
   WP.FIGURES = { male: 'male', female: 'female' };
   /* The template whose numbers are the model's own. */
@@ -537,8 +537,30 @@
       }
       return { pos, idx };
     }
+    /* The line of a tape from shoulder to shoulder: up each slope and round the back of the neck. */
+    function shoulderLine(lift_) {
+      const near = [0, 1, 2].map(k => d.tris[k].filter(t => p[d.index[t] * 3 + 1] > armpit - 2 && p[d.index[t] * 3 + 1] < neckline + 6));
+      const slope = side => {
+        const list = near[0].concat(near[side > 0 ? 1 : 2]), out = [];
+        for (let i = 0; i <= 10; i++) {
+          const x = lerp(sw / 2, neckR, i / 10) * side;
+          const cut = crossing(d, p, list, [x, 0, 0], [1, 0, 0], []);
+          if (!cut.length) continue;
+          const top_ = cut.reduce((a, b) => (b[1] > a[1] ? b : a));
+          if (top_[1] >= neckline) break;
+          out.push([x, top_[1] + lift_, top_[2]]);
+        }
+        return out;
+      };
+      const ring = at(neckline), round = [];
+      for (let i = 0; i <= 12; i++) {
+        const q = ringPoint(ring, -Math.PI * i / 12), k = 1 + lift_ / ring.a;
+        round.push([q[0] * k, neckline + lift_ * 0.4, ring.cz + (q[2] - ring.cz) * k]);
+      }
+      return slope(1).concat(round, slope(-1).reverse());
+    }
     return {
-      shoulderCover,
+      shoulderCover, shoulderLine,
       figure: d.code, neckThin: mapY(lm.neck), neckC, hipThick: mapY(lm.hip), m: shape, female, H, I, T, L: shape.armLength, sw, y, torso, at, head,
       neckR, upR: shape.upperArm / TAU,
       cz: yy => at(yy).cz, skirtRing: at, neckRing: at,
