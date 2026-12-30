@@ -46,6 +46,14 @@ well inside the clothes is not drawn (`WP.tucked`), so it cannot show through. I
 small, the front stands open by the centimetres that are missing. The code-drawn mannequins still use
 the simple shapes in `js/fit.js`.
 
+## How the screen works
+`render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
+On a phone (700 px and under) `main` is one column: the header scrolls away, the picture and the tabs
+stick to the top, and `main[data-tab]` hides what does not belong to the open tab. "Bigger" puts
+`.big` on `main`, which makes `#viewer` cover the screen. `lastVisit()` checks everything it reads back
+from the browser, because it may be old or damaged. `setPlain()` in `js/scene.js` turns the body into
+the plain mannequin of "Tight spots".
+
 ## Rebuilding the figures
 To rebuild `models/` from `assets/` (the output is identical to what is committed):
 
@@ -86,7 +94,6 @@ Outside that host, saved looks stay in the browser and the shared staff library 
 Photo works everywhere: phones open the share sheet (Save Image), computers download the picture.
 
 ## Known issues
-- Dark shapes show through the translucent head in the "Tight spots" view.
 - After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
   moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step.
 

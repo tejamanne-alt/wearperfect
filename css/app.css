@@ -49,6 +49,7 @@ h3{font-size:12px;line-height:20px;font-weight:500;color:var(--mute)}
 .mute{color:var(--mute);font-size:13px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .stack{display:flex;flex-direction:column;gap:10px}
+.stack.tight{gap:0}
 svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .gi{display:grid;place-items:center;color:var(--g)}
 .gi svg{width:60%;height:60%;fill:var(--g);stroke:color-mix(in srgb,var(--g) 62%,var(--ink));stroke-width:1.1}
@@ -60,7 +61,9 @@ button:disabled{opacity:.5;cursor:default}
 button svg{flex:none}
 button.primary{background-color:var(--solid);border-color:var(--solid);color:var(--on-solid);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--shadow)}
 button.primary:hover{background-color:var(--solid-hover);background-image:none;border-color:var(--solid-hover)}
-button.ghost{background:transparent}
+button.quiet{background-color:transparent;border-color:transparent;box-shadow:none;color:var(--mute)}
+button.quiet:hover{color:var(--ink)}
+button.danger{background-color:var(--tight-bg);border-color:transparent;box-shadow:none;color:var(--tight-ink)}
 button.big{width:100%;min-height:40px}
 button.big svg{width:16px;height:16px}
 button.link{min-height:32px;padding:4px 10px;background:none;border:0;box-shadow:none;color:var(--ink2)}
@@ -130,6 +133,8 @@ main[data-view=studio] #panel{margin-top:var(--tabs-h)}
 .pic{position:relative;display:grid;place-items:center;overflow:hidden;flex:none;background:var(--soft)}
 .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pic>svg{width:55%;height:55%}
+.wait{position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,var(--hover) 50%,transparent 70%) 0 0/250% 100%;animation:wait 1.4s linear infinite}
+@keyframes wait{from{background-position:150% 0}to{background-position:-100% 0}}
 .pickcard .pic{width:100%;aspect-ratio:1;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line2);transition:box-shadow .12s,background-color .12s}
 .pickcard .gi{width:100%;height:100%}
 .pickcard:hover .pic{box-shadow:inset 0 0 0 1px var(--line3);background:var(--shell)}
@@ -145,26 +150,39 @@ main[data-view=studio] #panel{margin-top:var(--tabs-h)}
 .listhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:-4px}
 .listhead h2{font-size:15px;line-height:22px}
 .listhead .mute{font-size:12px}
+.key{display:flex;align-items:center;gap:5px}
+.key i,.sizes button i{display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#15803d;color:#fff;font-style:normal;font-size:9px;line-height:1}
+.samples{margin-top:-6px}
 .tile{display:flex;flex-direction:column;gap:10px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:14px}
 .tile.on{border-color:var(--ink)}
 .tile .top{display:flex;gap:12px;align-items:flex-start}
+.tile .tick{position:absolute;top:-4px;left:-4px;right:auto;box-shadow:0 0 0 2px var(--panel)}
 .tile .pickcard{flex:none;width:72px}
 .tile .pickcard .pic,.tile .pickcard:hover .pic,.tile .pickcard[aria-pressed=true] .pic{width:72px;aspect-ratio:1;border-radius:10px;box-shadow:none;background:var(--soft)}
 .info{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .info .name{display:flex;align-items:center;justify-content:space-between;gap:8px;align-self:stretch}
 .info .name b{font-size:14px;font-weight:600}
-.info .badge{padding:0;background:none;color:var(--mute)}
+.info .badge{padding:0;background:none;color:var(--mute);align-items:flex-start;white-space:normal}
+.info .badge .face{flex:none;margin-top:3px}
 .info .badge[class*=s-]{color:var(--tone-ink)}
 .info .badge.s-wont{background:none;color:var(--tight-ink)}
 .info .why{font-size:12px;line-height:16px}
 .wear{flex:none;min-height:32px;padding:2px 12px;font-size:13px;gap:5px}
-.wear svg{width:13px;height:13px;stroke-width:2.6}
+.wear.quiet{margin-right:-6px;padding-inline:8px}
 
 /* fold-out sections */
 .drawer{border-top:1px solid var(--line2)}
 .drawer+.drawer{margin-top:-16px}
+#own{border:1px solid var(--line2);border-radius:12px;margin-top:4px}
+#own+.drawer{margin-top:-4px;border-top:0}
+#own>summary{padding:10px 12px;border-radius:12px}
+#own .inside{padding:4px 12px 14px}
 .drawer>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:9px 2px;font-weight:500;border-radius:8px}
 .drawer>summary::-webkit-details-marker{display:none}
+.drawer>summary span{display:flex;flex-direction:column;min-width:0}
+.drawer>summary b{font-weight:500}
+#own>summary b{font-weight:600}
+.drawer>summary small{color:var(--mute);font-size:12px;line-height:16px;font-weight:400}
 .drawer>summary svg{width:18px;height:18px;color:var(--mute);flex:none}
 .drawer>summary:hover svg{color:var(--ink)}
 .drawer>summary::after{content:"";margin-left:auto;margin-right:4px;width:6px;height:6px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg);transition:transform .15s;flex:none}
@@ -222,9 +240,12 @@ td{font-variant-numeric:tabular-nums}
 
 /* the fit answer */
 #answerbar{position:absolute;z-index:4;left:16px;top:16px;max-width:250px;pointer-events:none}
-.fitcard,.tools,#fitViews,#nogl{background:var(--panel);box-shadow:0 0 0 1px var(--line),var(--shadow)}
+.fitcard,.tools,#fitViews,#nogl,#legend{background:var(--panel);box-shadow:0 0 0 1px var(--line),var(--shadow)}
 .fitcard{display:flex;flex-direction:column;gap:8px;padding:8px 14px 8px 10px;border-radius:12px;pointer-events:auto}
-#verdict{display:flex;align-items:center;gap:8px;min-width:0}
+#verdict{display:flex;align-items:flex-start;gap:8px;min-width:0}
+#verdict>span{display:flex;flex-direction:column;min-width:0}
+#verdict small{color:var(--mute);font-size:12px;line-height:16px;text-wrap:balance}
+#units .seg button{min-height:30px;padding:2px 12px;font-size:13px}
 #verdict .face{width:20px;height:20px;flex:none;color:var(--tone-ink,var(--mute));stroke-width:1.7}
 #verdict b{min-width:0;font-size:14px;line-height:20px;font-weight:600;text-wrap:balance}
 #bestSize{width:100%}
@@ -235,6 +256,8 @@ td{font-variant-numeric:tabular-nums}
 .tools button{flex-direction:column;gap:3px;width:52px;min-height:50px;padding:4px 0;background:transparent;border:0;border-radius:8px;box-shadow:none;font-size:11px;font-weight:500;line-height:14px;color:var(--ink2)}
 .tools button:hover{background:var(--hover);background-image:none;color:var(--ink)}
 .tools svg{width:18px;height:18px}
+.tools [data-tool=full]{display:none}
+[data-tool=full][aria-pressed=true] .open,[data-tool=full][aria-pressed=false] .shut{display:none}
 #fitViews{position:absolute;z-index:4;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:12px;max-width:calc(100% - 16px)}
 #fitViews button{min-width:0;min-height:32px;padding:4px 14px;background:transparent;border:0;border-radius:8px;box-shadow:none;font-weight:500;color:var(--ink2);white-space:nowrap}
 #fitViews button:hover{background:var(--hover);background-image:none;color:var(--ink)}
@@ -242,11 +265,14 @@ td{font-variant-numeric:tabular-nums}
 #quickSave{display:none;position:absolute;z-index:5;right:8px;top:8px;gap:6px;min-height:36px;padding:4px 14px 4px 12px;border-radius:999px}
 #quickSave svg{width:16px;height:16px}
 #nogl{position:absolute;z-index:4;inset:auto 16px 45% 16px;padding:14px;border-radius:10px;text-align:center}
-#legend{position:absolute;z-index:4;right:16px;top:16px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--mute);pointer-events:none}
+#legend{position:absolute;z-index:4;right:16px;top:16px;display:flex;flex-direction:column;gap:4px;padding:8px 12px 8px 10px;border-radius:12px;font-size:12px;line-height:18px;font-weight:500;pointer-events:none}
 #legend span{display:flex;gap:8px;align-items:center}
-#legend i{width:8px;height:8px;border-radius:50%;display:block}
+#legend i{width:10px;height:10px;border-radius:50%;display:block}
 #stageNames{position:absolute;left:0;right:0;top:16px;display:flex;justify-content:space-around;pointer-events:none;z-index:3}
 #stageNames span{padding:3px 12px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 1px var(--line2),var(--shadow);font-weight:600}
+#stageNames .loading{position:absolute;left:50%;top:calc(50cqh - 40px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;white-space:nowrap;font-weight:500}
+#stageNames .loading::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid var(--line3);border-top-color:var(--ink);animation:round .8s linear infinite}
+@keyframes round{to{transform:rotate(1turn)}}
 #markers{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .dot{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:var(--focus);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .dot i{position:absolute;left:3px;top:2.25px;height:1.5px;background:var(--focus);transform-origin:0 50%;z-index:-1}
@@ -282,7 +308,7 @@ td{font-variant-numeric:tabular-nums}
 .worn small.best::after{content:" ★";color:#16a34a}
 .worn .badge{padding:0;background:none}
 .worn .badge.s-wont{color:var(--tight-ink)}
-.off{flex:none;width:32px;height:32px;min-height:32px;padding:0;background:none;border:0;box-shadow:none;color:var(--faint)}
+.off{flex:none;width:32px;height:32px;min-height:32px;padding:0;background:none;border:0;box-shadow:none;color:var(--mute)}
 .off svg{width:14px;height:14px;stroke-width:2}
 .off:hover{background:var(--hover);background-image:none;color:var(--ink)}
 .why{color:var(--mute);font-size:13px;line-height:19px}
@@ -290,21 +316,21 @@ td{font-variant-numeric:tabular-nums}
 .sizes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
 .sizes button{position:relative;min-width:0;min-height:32px;padding:2px 0;background:transparent;border:1px solid var(--line2);border-radius:8px;box-shadow:none;font-size:12px;font-weight:600;color:var(--ink2)}
 .sizes button:hover{background:var(--hover);background-image:none}
-.sizes button i{position:absolute;top:1px;right:3px;font-style:normal;font-size:9px;line-height:1;color:#16a34a}
+.sizes button i{position:absolute;top:-6px;right:-3px;box-shadow:0 0 0 2px var(--panel)}
+.sizes button.best{border-color:#15803d}
 .sizes button[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
-.sizes button[aria-pressed=true] i{color:#4ade80}
-:root[data-skin=dark] .sizes button[aria-pressed=true] i{color:#15803d}
 .wearfoot{position:sticky;bottom:0;margin-top:auto!important;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:12px 0 16px;background:var(--panel)}
 .empty{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:8px;padding:32px 16px;border:1px dashed var(--line3);border-radius:10px;color:var(--mute);text-align:center}
 .empty svg{width:40px;height:40px;stroke-width:1.2}
 
 /* my looks */
-.look{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px 14px;align-items:center;padding-top:16px;border-top:1px solid var(--line2)}
-.look .pic{width:64px;height:96px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
-.look .who{display:flex;flex-direction:column;gap:2px}
+.look{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-rows:1fr auto;gap:10px 14px;padding:10px;border:1px solid var(--line2);border-radius:14px}
+.look .pic{grid-row:1/3;width:88px;height:140px;border-radius:10px}
+.look .who{display:flex;flex-direction:column;gap:2px;padding-top:4px}
 .look .who b{font-weight:600}
 .look small{color:var(--mute);font-size:12px}
-.look .row{grid-column:1/-1}
+.look .row{gap:4px}
+.look button{padding-inline:10px}
 .back{font-weight:500;text-align:center;padding:6px;color:var(--ink);text-underline-offset:3px;text-decoration-color:var(--line3)}
 
 /* shop staff: checking a 3D file and the library of bodies */
@@ -323,8 +349,11 @@ code{font:500 11.5px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:
 footer{display:flex;gap:4px 16px;flex-wrap:wrap;padding:12px 8px 20px;font-size:12px;color:var(--mute)}
 footer b{color:var(--ink2);font-weight:600}
 footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3px}
-#toast{position:fixed;left:50%;bottom:80px;transform:translate(-50%,6px);z-index:40;width:max-content;max-width:calc(100% - 32px);padding:10px 16px;border-radius:10px;background:var(--solid);color:var(--on-solid);box-shadow:var(--shadow-lg);font-weight:500;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#toast{position:fixed;left:50%;bottom:80px;transform:translate(-50%,6px);z-index:60;width:max-content;max-width:calc(100% - 32px);padding:10px 16px;border-radius:10px;background:var(--solid);color:var(--on-solid);box-shadow:var(--shadow-lg);font-weight:500;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.asks{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px}
+#toast.asks.show{pointer-events:auto}
+#toast button{min-height:34px;border:0;box-shadow:none;background:color-mix(in srgb,var(--on-solid) 18%,transparent);color:inherit;white-space:nowrap}
 
 /* a short, wide stage (while comparing) puts the camera buttons two abreast in the corner */
 @container stage (min-width:621px) and (max-height:440px){
@@ -337,20 +366,21 @@ footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3
   .fitcard{gap:6px;padding:7px 10px 7px 8px}
   #verdict{gap:6px}
   #verdict .face{width:18px;height:18px}
-  #verdict b{font-size:13px;line-height:17px}
+  #verdict b{font-size:13px;line-height:18px}
+  #verdict small{line-height:15px}
   #bestSize{font-size:12px;padding-inline:6px}
   #bestSize .long{display:none}
   #bestSize .short{display:inline}
-  #legend{right:auto;left:10px;top:50%;transform:translateY(-30%)}
+  #legend{right:auto;left:8px;top:auto;bottom:60px;gap:2px;padding:6px 10px 6px 8px}
   #fitViews{left:8px;bottom:8px;transform:none;max-width:calc(100% - 64px)}
   #fitViews button{padding:4px 10px;font-size:12px}
   .tools{right:8px;top:auto;bottom:8px;transform:none;padding:3px;border-radius:12px}
-  .tools button{width:40px;min-height:40px;font-size:10px;line-height:12px;gap:2px}
+  .tools button{width:46px;min-height:44px;font-size:11px;line-height:13px;gap:2px}
   .tools svg{width:16px;height:16px}
 }
 /* a short, narrow stage puts the camera buttons two abreast */
 @container stage (max-width:620px) and (max-height:345px){
-  .tools{display:grid;grid-template-columns:42px 42px}
+  .tools{display:grid;grid-template-columns:48px 48px}
 }
 
 /* tablet and small laptop: choices on the left, the stage with the worn list under it */
@@ -377,21 +407,22 @@ footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3
 /* phone: one column, the stage stays in view while picking */
 @media(max-width:700px){
   html,body{font-size:15px}
-  body{background:var(--panel)}
+  html,body{background:var(--panel)}
   button{min-height:40px}
-  .bar{height:52px;gap:10px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  /* the header scrolls away, which leaves more room for the picture and the choices */
+  .bar{position:static;height:52px;gap:10px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
   nav{gap:0}
   nav a[aria-current=page]::after{bottom:-8px}
   button.icon{min-height:36px}
   #frame{padding:0}
   main{--stage-h:max(270px,37vh);--tabs-h:44px;display:flex;flex-direction:column;align-items:stretch;overflow:visible;margin:0;border-radius:0;box-shadow:none}
   #middle{display:contents}
-  #viewer{order:1;flex:none;min-height:0;position:sticky;top:52px;z-index:20;box-shadow:0 1px 0 var(--line2)}
+  #viewer{order:1;flex:none;min-height:0;position:sticky;top:0;z-index:20;box-shadow:0 1px 0 var(--line2)}
   #stage{height:var(--stage-h)}
   /* the answer keeps to the left of the figure's head, on two lines if it has to */
-  #answerbar{max-width:calc(50% - 30px)}
+  #answerbar{max-width:calc(50% - 34px)}
   /* the tabs stop right under the picture and stay there */
-  #tabbar{order:2;align-self:stretch;position:sticky;top:calc(52px + var(--stage-h));z-index:19;border:0}
+  #tabbar{order:2;align-self:stretch;position:sticky;top:var(--stage-h);z-index:19;border:0}
   .tabs{padding:0 14px}
   #panel,main[data-view=studio] #panel{order:3;margin:0;border:0;padding:14px 14px 20px}
   #fitmore{order:4;padding:14px}
@@ -399,7 +430,8 @@ footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3
   main:has(#own[open]){--stage-h:max(220px,30vh)}
   main:has(#own[open]) #fitViews{display:none}
   /* dragging turns the figure and two fingers zoom, so only Turn and Photo stay */
-  .tools{display:flex}
+  .tools,#stage .tools{display:flex}
+  .tools [data-tool=full]{display:flex}
   .tools [data-tool=in],.tools [data-tool=out],.tools [data-tool=reset]{display:none}
   #quickSave{display:flex}
   #stage.pairs #quickSave,#stage.measuring .tools,#stage.measuring #quickSave,#stage.measuring #fitViews{display:none}
@@ -407,13 +439,28 @@ footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3
   .fitrow>b{flex:1 1 100%}
   .fitrow .seg{flex:1 1 220px;min-width:200px}
   #compareBtn{margin-left:0;width:100%}
-  .sizes button{min-height:38px;font-size:13px}
-  .wear{min-height:34px}
+  .sizes button{min-height:44px;font-size:14px}
+  .wear{min-height:40px;font-size:14px}
+  .off{width:44px;height:44px;margin-right:-10px}
+  .cards.items{gap:12px}
+  .comparebox{max-height:none}
+  /* one thing at a time: what is about clothes waits on the Clothes tab */
+  main[data-tab=body] #middle:not(.comparing) #fitmore,main[data-tab=body] #wearing{display:none}
   .pickcard .pic.body{aspect-ratio:1}
   footer{padding:14px;border-top:1px solid var(--line)}
-  main[data-view=saved] #viewer,main[data-view=assets] #viewer{position:static}
-  main[data-view=saved] #fitmore,main[data-view=assets] #fitmore{display:none}
+  main[data-view=assets] #viewer{position:static}
+  main[data-view=assets] #wearing{display:flex}
+  main[data-view=saved] #viewer,main[data-view=saved] #wearing,main[data-view=saved] #fitmore,main[data-view=assets] #fitmore{display:none}
   main[data-view=saved] #panel,main[data-view=assets] #panel{order:0;padding-top:16px}
+}
+/* the picture over the whole phone screen; its place in the page is kept */
+@media(max-width:700px){
+  main.big::before{content:"";order:1;flex:none;height:var(--stage-h)}
+  main.big #viewer{position:fixed;inset:0;z-index:50;height:auto}
+  main.big #stage{height:100%}
+  main.big #view{touch-action:none}
+  main.big #answerbar{max-width:calc(100% - 130px)}
+  html.still{overflow:hidden}
 }
 /* below this the name would push the tabs off centre */
 @media(max-width:450px){
@@ -421,7 +468,7 @@ footer a{display:none;margin-left:auto;color:var(--ink2);text-underline-offset:3
 }
 /* short phones */
 @media(max-width:700px) and (max-height:700px){
-  main{--stage-h:250px}
+  main{--stage-h:270px}
   main:has(#own[open]){--stage-h:200px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

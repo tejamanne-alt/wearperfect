@@ -6,6 +6,7 @@
 <title>WearPerfect fitting room</title>
 <meta name="description" content="Pick a body, try clothes on a 3D figure and see whether they fit.">
 <meta name="claude:search" content="A clean 3D virtual fitting room: pick a body, tap clothes and accessories to try them on, and a card says in plain words whether they fit, with a size picker and measuring view. Light and dark themes. A try-on and size advice prototype.">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <script>try { if (localStorage.getItem('wearperfect.theme') === 'dark') document.documentElement.dataset.skin = 'dark'; } catch (e) {}</script>
@@ -34,11 +35,12 @@
         <canvas id="view" aria-label="3D figure. Drag to turn it."></canvas>
         <div id="markers"></div>
         <div id="stageNames"></div>
-        <div id="answerbar"><div class="fitcard"><div id="verdict" role="status"></div><button type="button" id="bestSize" class="primary" hidden><span class="long">Give me the best size</span><span class="short">Best size</span></button></div></div>
+        <div id="answerbar"><div class="fitcard"><div id="units" hidden></div><div id="verdict" role="status"></div><button type="button" id="bestSize" class="primary" hidden><span class="long">Give me the best size</span><span class="short">Best size</span></button></div></div>
         <button type="button" id="quickSave" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S3 14.500 3 8.500C3 5.500 5 4 7.500 4c2 0 3.500 1 4.500 3 1-2 2.500-3 4.500-3C19 4 21 5.500 21 8.500 21 14.500 12 20 12 20z"/></svg><span>Save</span></button>
         <div id="legend" hidden></div>
         <div class="tools" role="toolbar" aria-label="Picture buttons">
           <button type="button" data-tool="turn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8a9 9 0 1 0 1 6"/><path d="M21 3v6h-6"/></svg><span>Turn</span></button>
+          <button type="button" data-tool="full" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="open" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="shut" d="M6 6l12 12M18 6 6 18"/></svg><span>Bigger</span></button>
           <button type="button" data-tool="in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></svg><span>Bigger</span></button>
           <button type="button" data-tool="out"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6"/></svg><span>Smaller</span></button>
           <button type="button" data-tool="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.700"/><path d="M3 3v5h5"/></svg><span>Front</span></button>

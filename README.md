@@ -11,16 +11,26 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   skin colour can be changed on it. The code-drawn mannequins appear only if a model fails to load.
   `tools/make_web_figures.py` turns a `model_lod1.glb` and its measurements into those files.
   One screen. The left panel has two tabs, pinned at the top while the list scrolls: Body (six body
-  pictures, or type your size in feet and inches or centimetres, with the tape on the figure showing
-  where to measure) and Clothes (one tile per row, each with a same-sized picture, its fit, a Try on /
-  Wearing button and, for clothes, one row of sizes with a star on the best one). The middle panel answers "does it fit?": the views
-  My clothes, Tight spots and Measure on the figure, one plain answer and a "best size"
-  button on it, and below it how you like clothes to sit and a side-by-side comparison. A "You're
-  wearing" list sums up everything on the figure, with its size, fit and a remove button. On a phone the figure stays at the top with a Save button, only Turn and Photo beside it (drag turns,
-  two fingers zoom).
+  pictures, or "I know my size") and Clothes (one tile per row, each with a same-sized picture, its fit,
+  a Try on / Take off button and, for clothes, one row of sizes with a green star on the best one).
+  "I know my size" takes feet and inches or centimetres, with the tape on the figure showing where to
+  measure. Height and weight are enough: the sizes left out are guessed, and the app says so. The guess
+  is weakest for strong and curvy bodies, by about 10 cm.
+  The middle panel answers "does it fit?": the views My clothes, Tight spots and Measure on the
+  figure, one plain answer with what to do about it and a "best size" button on it, and below it how
+  you like clothes to sit and a side-by-side comparison. Tight spots shows a plain mannequin with only
+  the clothes coloured, and names only the colours in use. The ruler in Measure follows inch or cm. A
+  "You're wearing" list sums up everything on the figure, with its size, fit and a remove button, and
+  "Take everything off" can be undone. On a phone the figure stays at the top with a Save button and
+  Turn, Bigger and Photo beside it. Bigger fills the screen with the figure, and the phone's Back
+  button closes it (drag turns, two fingers zoom).
   Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
   Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and
-  downloads are behind "For shop staff" in the footer. "My looks" keeps saved outfits.
+  downloads are behind "For shop staff" in the footer. "My looks" keeps saved outfits, each pictured
+  on its own body. As an ordinary web page the app also keeps the last body, sizes and clothes in the
+  browser (`wearperfect.visit`), so opening the page again carries on where it was. On a device that
+  several people share, the next person sees the last one's sizes: picking another body changes the
+  figure, but the numbers stay in the "I know my size" boxes until they are typed over.
   Light theme by default; the header button switches to dark and the choice is remembered in the
   browser (`data-skin` on the root; colours are tokens at the top of `css/app.css`).
   The look is a plain application shell: a grey surround, one white panel split by hairlines,
@@ -49,7 +59,7 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
         -f ../supabase/002_seed_templates.sql -f supabase_test.sql
 
 ## Tested so far
-- The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px, with a stand-in
+- The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px (the Measure view also at 320), with a stand-in
   for the artifact database and downloads, and as an ordinary web page without them. It has not been tried by real first-time users.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the

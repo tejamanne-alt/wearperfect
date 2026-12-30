@@ -34,22 +34,27 @@
       return f;
     }
 
-    /* Height scale behind the figure, marked every 10 cm. */
+    /* Height scale behind the figure: every 10 cm, or every 3 inches, in the unit the person chose. */
     const ruler = new THREE.Group(); scene.add(ruler);
     const lineMat = new THREE.LineBasicMaterial({ color: 0x8c8c8c, transparent: true, opacity: 0.7 });
     const seg = pts => new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], p[1], p[2]))), lineMat);
-    ruler.add(seg([[0, 0, 0], [0, 200, 0]]));
-    const labels = [];
-    for (let y = 0; y <= 200; y += 10) {
-      ruler.add(seg([[0, y, 0], [y % 50 ? 4 : 8, y, 0]]));
-      if (y % 50 === 0 && y && y < 200) {
+    const labels = [], scales = {};
+    const scale = (unit, step, every, top, say) => {
+      const group = scales[unit] = new THREE.Group(); ruler.add(group);
+      group.add(seg([[0, 0, 0], [0, top * step, 0]]));
+      for (let i = 0; i <= top; i++) {
+        const y = i * step;
+        group.add(seg([[0, y, 0], [i % every ? 4 : 8, y, 0]]));
+        if (i % every || !i || i === top) continue;
         const c = document.createElement('canvas'); c.width = 128; c.height = 64;
-        const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.font = '600 34px sans-serif'; g.textAlign = 'center'; g.fillText(y + ' cm', 64, 42);
+        const g = c.getContext('2d'); g.font = '600 34px sans-serif'; g.textAlign = 'center';
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
-        labels.push({ c, g, y, map: s.material.map });
-        s.scale.set(18, 9, 1); s.position.set(-10, y, 0); ruler.add(s);
+        labels.push({ g, s, text: say(i / every), map: s.material.map });
+        s.position.set(-10, y, 0); group.add(s);
       }
-    }
+    };
+    scale('cm', 10, 5, 20, n => n * 50 + ' cm');
+    scale('in', 7.62, 4, 26, n => n + ' ft');
 
     const tapeCanvas = document.createElement('canvas'); tapeCanvas.width = 320; tapeCanvas.height = 32;
     {
@@ -65,7 +70,8 @@
       sky.intensity = light ? 0.8 : 0.7; key.intensity = light ? 0.54 : 0.6; rim.intensity = light ? 0.22 : 0.45;
       ringMat.color.set(light ? 0xd4d4d8 : 0x52525b);
       lineMat.color.set(light ? 0x86868b : 0x8e8e93);
-      labels.forEach(l => { l.g.clearRect(0, 0, 128, 64); l.g.fillStyle = light ? '#4a4a4a' : '#9a9a9a'; l.g.fillText(l.y + ' cm', 64, 42); l.map.needsUpdate = true; });
+      plainMat.color.set(light ? 0xd4d4d8 : 0x71717a);
+      labels.forEach(l => { l.g.clearRect(0, 0, 128, 64); l.g.fillStyle = light ? '#4a4a4a' : '#9a9a9a'; l.g.fillText(l.text, 64, 42); l.map.needsUpdate = true; });
       const t = tapeCanvas.getContext('2d');
       t.fillStyle = '#2563eb'; t.fillRect(0, 0, 320, 32); t.fillStyle = '#ffffff';
       for (let i = 0; i < 20; i++) t.fillRect(i * 16, 0, 2, i % 10 === 0 ? 24 : i % 5 === 0 ? 17 : 10);
@@ -73,6 +79,9 @@
     }
 
     const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, side: THREE.DoubleSide });
+    /* In the tight-spots view the person becomes a plain mannequin, so that only the clothes have colour. */
+    const plainMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+    let plain = false;
     const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
     const groups = { a: new THREE.Group(), b: new THREE.Group(), bwear: new THREE.Group(), wear: new THREE.Group(), tape: new THREE.Group(), glb: new THREE.Group() };
     const turn = new THREE.Group(); scene.add(turn);
@@ -131,10 +140,8 @@
       return Promise.all([shapeData].concat(['color', 'normal', 'skin'].map(k => picture('models/' + name + '-' + k + '.jpg')))).then(all => {
         WP.addFigure(code, all[0]);
         skins[code] = figureMaterial(WP.figure(code), all.slice(1));
-        setGhostOn(skins[code].mat, skinMat.transparent);
       });
     }
-    function setGhostOn(mat, on) { mat.transparent = on; mat.opacity = on ? 0.2 : 1; mat.depthWrite = !on; mat.needsUpdate = true; }
     function figureMesh(part) {
       const skin = skins[part.figure], g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(part.pos, 3));
@@ -143,7 +150,7 @@
       g.setIndex(new THREE.BufferAttribute(part.idx, 1));
       const tone = part.tone ? new THREE.Color(part.tone) : skin.base;
       skin.uniforms.skinRatio.value.setRGB(tone.r / skin.base.r, tone.g / skin.base.g, tone.b / skin.base.b);
-      const mesh = new THREE.Mesh(g, skin.mat);
+      const mesh = new THREE.Mesh(g, plain ? plainMat : skin.mat);
       mesh.userData.figure = part.figure;
       return mesh;
     }
@@ -152,7 +159,7 @@
     /* Everyone is framed for the same height, just over the tallest body type, so shorter people look shorter.
        Only someone taller than this makes the view step back. */
     const FRAME_HEIGHT = 185;
-    const view = { yaw: HOME, zoom: 1, height: 175, spread: 0, reserve: 66, head: 0, auto: false, ruler: false };
+    const view = { yaw: HOME, zoom: 1, height: 175, spread: 0, reserve: 66, head: 0, auto: false, ruler: false, unit: 'cm' };
     let queued = false;
     function draw() {
       if (queued) return; queued = true;
@@ -181,7 +188,8 @@
         const halfWide = tan * camera.aspect * (dist * view.zoom + 30);
         /* On a small stage the numbers grow and the ruler stands further off, clear of the names. */
         const px = h / 2 / (tan * dist), big = Math.max(1, Math.min(2.1, 2 / px));
-        ruler.children.forEach(o => { if (o.isSprite) { o.scale.set(18 * big, 9 * big, 1); o.position.x = -10 * big; } });
+        labels.forEach(l => { l.s.scale.set(18 * big, 9 * big, 1); l.s.position.x = -10 * big; });
+        Object.keys(scales).forEach(u => { scales[u].visible = u === view.unit; });
         const room = halfWide - 22 * big, nearest = view.spread + 38;
         ruler.visible = view.ruler && (!view.spread || room >= nearest);
         ruler.position.set(-Math.max(nearest, Math.min(view.spread + Math.max(68, 124 / px), room)), 0, -30);
@@ -304,10 +312,10 @@
         requestAnimationFrame(step);
       },
       setTheme(isLight) { setTheme(isLight); draw(); },
-      setBody(parts) { fill(groups.a, parts, skinMat); },
-      /* The fit map fades the body so that only the garment's colours stand out. */
-      setGhost(on) { if (skinMat.transparent === on) return; setGhostOn(skinMat, on); Object.values(skins).forEach(s => setGhostOn(s.mat, on)); },
-      setCompare(parts, wear) { if (parts) { fill(groups.b, parts, skinMat); fill(groups.bwear, wear || [], clothMat); } else { clear(groups.b); clear(groups.bwear); } },
+      setBody(parts) { fill(groups.a, parts, plain ? plainMat : skinMat); },
+      /* Takes effect the next time a body is drawn. */
+      setPlain(on) { plain = on; },
+      setCompare(parts, wear) { if (parts) { fill(groups.b, parts, plain ? plainMat : skinMat); fill(groups.bwear, wear || [], clothMat); } else { clear(groups.b); clear(groups.bwear); } },
       setGarments(parts) { fill(groups.wear, parts, clothMat); },
       setTapes(keys, shape, presentation) {
         clear(groups.tape);
@@ -364,14 +372,16 @@
         catch (e) { fail(e); }
       },
       thumbnail(parts, height) {
-        const keep = turn.visible, ghost = skinMat.transparent; turn.visible = false; ruler.visible = false; this.setGhost(false);
+        const keep = turn.visible, was = plain, tones = Object.values(skins).map(s => [s, s.uniforms.skinRatio.value.clone()]);
+        turn.visible = false; ruler.visible = false; plain = false;
         const g = new THREE.Group(); parts.forEach(p => g.add(toMesh(p, skinMat))); g.rotation.y = -0.3; scene.add(g);
         const ratio = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(200, 320, false);
         const cam = new THREE.PerspectiveCamera(24, 200 / 320, 10, 3000);
         cam.position.set(0, 98, 200 / 2 / Math.tan(12 * Math.PI / 180)); cam.lookAt(0, 93, 0);
         renderer.render(scene, cam);
         const url = canvas.toDataURL('image/png');
-        scene.remove(g); clear(g); turn.visible = keep; ruler.visible = true; renderer.setPixelRatio(ratio); this.setGhost(ghost);
+        scene.remove(g); clear(g); turn.visible = keep; renderer.setPixelRatio(ratio); plain = was;
+        tones.forEach(([s, tone]) => s.uniforms.skinRatio.value.copy(tone));   /* the figure on the stage keeps its own skin colour */
         draw();
         return url;
       },

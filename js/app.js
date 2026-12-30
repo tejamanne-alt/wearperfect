@@ -18,7 +18,13 @@
   };
   const cm = v => (Math.round(v * 10) / 10).toFixed(1);
   let toastTimer;
-  const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); };
+  /* A short message at the bottom, with a button when there is something to do about it. */
+  const toast = (msg, label, act) => {
+    const t = $('toast'), hide = () => t.classList.remove('show', 'asks');
+    t.replaceChildren(h('span', {}, msg), label ? h('button', { type: 'button', onclick: () => { hide(); act(); } }, label) : '');
+    t.classList.add('show'); t.classList.toggle('asks', !!label);
+    clearTimeout(toastTimer); toastTimer = setTimeout(hide, label ? 7000 : 3200);
+  };
 
   /* Fixed line drawings; no shared or stored text ever goes through this. */
   const ICONS = {
@@ -63,22 +69,22 @@
   const ZONE = { chest: 'chest', waist: 'waist', hip: 'hips', thigh: 'thighs', bicep: 'arms' };
   const BODY_NAMES = { Slim: 'Thin', Average: 'Medium', Athletic: 'Sporty', Muscular: 'Strong', Broad: 'Broad', 'Plus Size': 'Large', Curvy: 'Curvy', Petite: 'Small' };
   const bodyName = t => BODY_NAMES[t.bodyType] || t.bodyType;
-  const IN = 2.54;
+  const IN = 2.54, LB = 0.45359;
 
   const state = {
-    view: 'studio', step: 1, presentation: 'male', code: 'HUM_M_02', meas: null, mine: false, look: null, given: {}, compare: [],
+    view: 'studio', step: 1, presentation: 'male', code: 'HUM_M_02', meas: null, mine: false, look: null, guessed: false, given: {}, compare: [],
     worn: {}, extras: [], pref: 'regular', focus: null, guide: null, undo: [], sel: null, fit: 'dressed', open: {}, unit: 'in',
     comparing: false, cmpKind: 'sizes', cmpSizes: [],
     theme: document.documentElement.dataset.skin === 'dark' ? 'dark' : 'light'
   };
   let templates = WP.TEMPLATES.slice();
-  let ranked = null;
   const tpl = () => templates.find(t => t.code === state.code) || templates.find(t => t.presentation === state.presentation);
   /* The values the figure can show; a template with a textured model says so in the shape. */
   const shape = () => WP.onFigure(tpl(), WP.shapeFor(tpl(), state.meas));
   const chestKey = () => state.presentation === 'female' ? 'bust' : 'chest';
   const wearable = () => WP.GARMENTS.filter(g => !g.only || g.only === state.presentation);
-  const suggest = g => { const r = WP.recommendSize(g, state.meas, state.presentation, state.pref); return (r.best || r.all[r.all.length - 1]).size; };
+  const bestOf = g => WP.recommendSize(g, state.meas, state.presentation, state.pref).best;
+  const suggest = g => { const all = Object.keys(g.sizes[state.presentation]); return (bestOf(g) || { size: all[all.length - 1] }).size; };
   /* Lengths are shown in the unit the person chose; everything is stored in cm. */
   const toUnit = v => Math.round((state.unit === 'in' ? v / IN : v) * 2) / 2;
   const fmt = (key, v) => {
@@ -86,6 +92,14 @@
     if (key === 'height') { const all = Math.round(v / IN); return Math.floor(all / 12) + ' ft ' + (all % 12) + ' in'; }
     return toUnit(v) + ' in';
   };
+
+  /* How one measurement is typed and read back in the chosen unit. */
+  const setUnit = v => { state.unit = v; render(); };
+  const unitChoice = () => seg('Measure in', [['in', 'Inch'], ['cm', 'Centimetre']], state.unit, setUnit);
+  function scaleOf(m) {
+    const k = state.unit !== 'in' ? 1 : m.unit === 'cm' ? IN : m.unit === 'kg' ? LB : 1;
+    return { k, unit: k === 1 ? m.unit : m.unit === 'kg' ? 'lb' : 'in', out: v => k === 1 ? v : Math.round(v / k * 10) / 10, back: v => k === 1 ? v : Math.round(v * k * 100) / 100 };
+  }
 
   function wear(id, size) {
     const g = WP.garment(id);
@@ -112,7 +126,7 @@
         if (v !== undefined && WP.appliesTo(WP.measure(k), t.presentation)) m = k === 'height' || k === 'inseam' ? WP.applyChange(m, k, v) : Object.assign(m, { [k]: v });
       });
     }
-    state.meas = m; state.mine = !!keepGiven;
+    state.meas = m; state.mine = !!keepGiven; state.guessed = false;
     state.look = state.look || Object.assign(WP.defaultAppearance(t.presentation), oldLook ? { skin: oldLook.skin, ownSkin: oldLook.ownSkin, hairColor: oldLook.hairColor } : {});
     state.undo = []; state.focus = null;
     /* Switching between man and woman keeps the outfit where the clothes exist for both. */
@@ -148,7 +162,7 @@
       const alt = alternative(out);
       nodes.push(h('div', { class: 'note bad' },
         h('b', {}, 'This figure cannot show all your numbers'),
-        out.slice(0, 5).map(o => h('div', {}, o.label + ' ' + cm(o.value) + ' (it can show ' + cm(o.min) + ' to ' + cm(o.max) + ')')),
+        out.slice(0, 5).map(o => { const u = scaleOf(WP.measure(o.key)); return h('div', {}, nameOf(o.key) + ' ' + u.out(o.value) + ' ' + u.unit + ' (it can show ' + u.out(o.min) + ' to ' + u.out(o.max) + ')'); }),
         h('div', {}, 'The fit answer still uses your numbers.'),
         alt ? h('button', { type: 'button', onclick: () => {
           remember(); state.code = alt.c.code; state.meas = alt.meas; render();
@@ -184,7 +198,7 @@
     try {
       if (remote()) await db.doc('data/users/' + uid + '/' + id).set(rec);
       else { saved.push(Object.assign({ id }, rec)); if (!localSave()) { toast('This browser blocked saving, so it lasts until you close the page.'); return; } }
-      toast('Saved as “' + rec.avatar_name + '”. Find it in My looks.');
+      toast('Saved as “' + rec.avatar_name + '”.', 'See My looks', () => { location.hash = 'saved'; });
     } catch (e) { toast('Could not save. Check your internet and try again.'); }
     finally { saving = false; }
   }
@@ -194,16 +208,20 @@
   }
   const usable = a => a && a.measurements && typeof a.measurements.height === 'number' && templates.some(t => t.code === a.humanoid_template_id);
   /* Only known clothes, sizes and accessories are taken from a stored record. */
-  const storedOutfit = a => (Array.isArray((a.appearance_configuration || {}).outfit) ? a.appearance_configuration.outfit : [])
-    .filter(w => w && WP.garment(w.id) && (WP.garment(w.id).sizes[state.presentation] || {})[w.size]);
+  const known = (list, pres) => (Array.isArray(list) ? list : []).filter(w => w && WP.garment(w.id) && (WP.garment(w.id).sizes[pres] || {})[w.size]);
+  const storedOutfit = a => known((a.appearance_configuration || {}).outfit, state.presentation);
   const storedExtras = a => (Array.isArray((a.appearance_configuration || {}).extras) ? a.appearance_configuration.extras : null);
+  function storedLook(a) {
+    const out = WP.defaultAppearance(templates.find(t => t.code === a.humanoid_template_id).presentation), look = a.appearance_configuration || {};
+    Object.keys(out).forEach(k => { if (typeof look[k] === typeof out[k]) out[k] = look[k]; });
+    return out;
+  }
   function openLook(a) {
     selectTemplate(a.humanoid_template_id);
     state.meas = Object.assign({}, tpl().defaults, a.measurements);
     state.mine = Object.keys(tpl().defaults).some(k => state.meas[k] !== tpl().defaults[k]);
     const look = a.appearance_configuration || {};
-    state.look = WP.defaultAppearance(state.presentation);
-    Object.keys(state.look).forEach(k => { if (typeof look[k] === typeof state.look[k]) state.look[k] = look[k]; });
+    state.look = storedLook(a);
     state.pref = (a.fit_preferences || {}).ease || 'regular';
     const clothes = storedOutfit(a), extras = storedExtras(a);
     if (Array.isArray(look.outfit)) { state.worn = {}; clothes.forEach(w => wear(w.id, w.size)); } else resize();
@@ -251,7 +269,7 @@
   }
   function setPresentation(p) {
     if (p === state.presentation) return;
-    ranked = null; delete state.given.chest; delete state.given.bust;
+    delete state.given.chest; delete state.given.bust;
     const pool = templates.filter(t => t.presentation === p && t.status === 'published');
     selectTemplate((pool.find(t => t.code === (p === 'male' ? 'HUM_M_02' : 'HUM_F_02')) || pool[0]).code);
     resize(); state.comparing = false; render();
@@ -266,9 +284,15 @@
     if (state.fit === 'tape' || (extra && state.fit === 'fitmap')) state.fit = 'dressed';
     if (state.comparing && state.cmpKind === 'sizes' && !wornList().length) state.comparing = false;
     else if (state.comparing && state.cmpKind === 'sizes') startPair();
-    const on = extra ? state.extras.includes(id) : !!wornAs(id);
     render();
-    toast(item.name + (on ? ' is on' : ' is off'));
+  }
+  function removeAll() {
+    const was = Object.values(state.worn), extras = state.extras;
+    state.worn = {}; state.extras = []; state.sel = null; state.comparing = false; render();
+    toast('Everything is off.', 'Put it back', () => {
+      was.filter(w => wearable().some(g => g.id === w.id)).forEach(w => wear(w.id, known([w], state.presentation).length ? w.size : null));
+      state.extras = extras; render();
+    });
   }
 
   /* ---------- 3D ---------- */
@@ -279,15 +303,18 @@
      A name that would land on another one, or on the Save button, moves down; a line leads back to the dot. */
   function placeMarkers() {
     if (!stage || !dots.length) return;
-    const width = $('stage').clientWidth, behind = Math.cos(stage.view.yaw) < 0, save = $('quickSave'), reach = 13;
-    const taken = save.offsetWidth ? [{ x: save.offsetLeft, y: save.offsetTop, w: save.offsetWidth, h: save.offsetHeight }] : [];
+    const width = $('stage').clientWidth, height = $('stage').clientHeight, behind = Math.cos(stage.view.yaw) < 0, reach = 13;
+    const taken = [$('quickSave'), $('answerbar'), $('fitViews'), document.querySelector('.tools')].filter(o => o.offsetWidth).map(o => ({ x: o.offsetLeft, y: o.offsetTop, w: o.offsetWidth, h: o.offsetHeight }));
     dots.map(d => ({ d, p: stage.project(d.at), w: d.tag.offsetWidth, h: d.tag.offsetHeight })).sort((a, b) => a.p.y - b.p.y).forEach(({ d, p, w, h }) => {
-      const fitsLeft = p.x - reach - w >= 4, fitsRight = p.x + reach + w <= width - 4;
-      let left = WP.LEFT_TAGS.includes(d.key) !== behind;
-      if (left ? !fitsLeft && fitsRight : !fitsRight && fitsLeft) left = !left;
-      const at = { x: left ? p.x - reach - w : p.x + reach, y: p.y - h / 2, w, h };
-      if (p.y > 0) at.y = Math.max(4, at.y);
-      for (let hit; (hit = taken.find(o => at.x < o.x + o.w + 3 && o.x < at.x + w + 3 && at.y < o.y + o.h + 3 && o.y < at.y + h + 3));) at.y = hit.y + hit.h + 3.01;
+      /* On its usual side, moved down past whatever is there; on the other side if there is no room. */
+      const place = left => {
+        const at = { left, x: left ? p.x - reach - w : p.x + reach, y: p.y - h / 2, w, h };
+        if (p.y > 0) at.y = Math.max(4, at.y);
+        for (let hit; (hit = taken.find(o => at.x < o.x + o.w + 3 && o.x < at.x + w + 3 && at.y < o.y + o.h + 3 && o.y < at.y + h + 3));) at.y = hit.y + hit.h + 3.01;
+        at.fits = at.x >= 4 && at.x + w <= width - 4 && at.y + h <= height - 4;
+        return at;
+      };
+      const usual = place(WP.LEFT_TAGS.includes(d.key) !== behind), other = usual.fits ? usual : place(!usual.left), at = other.fits ? other : usual, left = at.left;
       taken.push(at);
       const dx = left ? -reach : reach, dy = at.y + h / 2 - p.y;
       d.el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)';
@@ -298,6 +325,7 @@
     });
   }
   const PART = { height: 'Height', chest: 'Chest', bust: 'Bust', waist: 'Waist', hip: 'Hips', shoulder: 'Shoulders', inseam: 'Inside leg', thigh: 'Thigh' };
+  const nameOf = key => PART[key] || WP.measure(key).label;
   function buildMarkers(on, s) {
     const box = $('markers');
     box.replaceChildren(); dots = [];
@@ -313,10 +341,10 @@
   }
 
   /* The garments as they sit on one figure. `real` holds the person's own measurements. */
-  function dress(s, real, pres, sizes) {
-    let parts = [], under = null; const covers = [];
-    const above = ['top', 'full'].map(slot => state.worn[slot]).find(Boolean);
-    ['bottom', 'top', 'full'].map(slot => state.worn[slot]).filter(Boolean).forEach((w, i) => {
+  function dress(s, real, pres, sizes, outfit) {
+    let parts = [], under = null; const covers = [], on = outfit || state.worn;
+    const above = ['top', 'full'].map(slot => on[slot]).find(Boolean);
+    ['bottom', 'top', 'full'].map(slot => on[slot]).filter(Boolean).forEach((w, i) => {
       const g = WP.garment(w.id), size = sizes && sizes[w.id] || w.size;
       let paint = null;
       if (state.fit === 'fitmap') {
@@ -363,33 +391,41 @@
   function where(r) {
     const groups = {};
     r.zones.filter(z => z.state !== 'good').forEach(z => { (groups[z.state] = groups[z.state] || []).push(ZONE[z.zone]); });
-    const said = Object.keys(groups).sort((a, b) => WP.STATES[b].rank - WP.STATES[a].rank)
-      .map(st => WP.STATES[st].label + ' at ' + listed(groups[st]) + '.');
-    return said.concat(r.plain).join(' ');
+    const said = Object.keys(groups).sort((a, b) => WP.STATES[b].rank - WP.STATES[a].rank).map(st => WP.STATES[st].label + ' at ' + listed(groups[st]));
+    return { main: said[0] || WP.STATES[r.worst].label, rest: said.slice(1).map(x => x + '.').concat(r.plain) };
+  }
+  /* What to do about it, for one item in the size it is worn in. */
+  function advice(w) {
+    const best = bestOf(WP.garment(w.id));
+    return !best ? 'No size fits you.' : best.size !== w.size ? 'Size ' + best.size + ' is better.' : w.size + ' is your best size.';
   }
   function overall() {
-    const list = wornList().map(w => ({ g: WP.garment(w.id), r: fitOf(w) }));
+    const list = wornList().map(w => ({ w, g: WP.garment(w.id), r: fitOf(w) }));
     if (!list.length) return { st: null, text: 'No clothes on yet' };
     const worst = list.reduce((a, b) => WP.STATES[b.r.worst].rank > WP.STATES[a.r.worst].rank ? b : a);
-    if (worst.r.worst === 'good') return { st: 'good', text: list.length > 1 ? 'Everything fits well' : worst.g.name + ': fits well' };
-    return { st: worst.r.worst, text: worst.g.name + ': ' + WP.STATES[worst.r.worst].label.toLowerCase() };
+    if (worst.r.worst === 'good') return { st: 'good', text: list.length > 1 ? 'Everything fits' : worst.g.name + ': fits well' };
+    return { st: worst.r.worst, text: worst.g.name + ': ' + WP.STATES[worst.r.worst].label.toLowerCase(), tip: advice(worst.w) };
   }
   const mood = st => icon(st ? MOOD[st] : 'tee', 'face');
   const pill = (st, text) => h('span', { class: 'badge s-' + st }, mood(st), text || WP.STATES[st].label);
 
   /* The fit answer sits on the picture, with one button that puts every item in its best size. */
-  const offSize = () => wornList().some(w => { const best = WP.recommendSize(WP.garment(w.id), state.meas, state.presentation, state.pref).best; return best && best.size !== w.size; });
+  const offSize = () => wornList().some(w => { const best = bestOf(WP.garment(w.id)); return best && best.size !== w.size; });
   function answer() {
     const busy = previewing || state.view === 'assets' || state.fit === 'tape' || !!state.guide || !!pairing();
-    const box = $('verdict'), v = overall(), bar = $('answerbar');
-    bar.hidden = busy;
+    const box = $('verdict'), v = overall(), bar = $('answerbar'), units = $('units');
+    /* while the tape is out, the choice of inch or centimetre takes the place of the answer */
+    const tape = state.fit === 'tape' && state.view === 'studio' && !previewing && !state.guide && !pairing();
+    bar.hidden = busy && !tape;
+    units.hidden = !tape;
+    if (tape && units.dataset.unit !== state.unit) { units.dataset.unit = state.unit; units.replaceChildren(seg('Show sizes in', [['in', 'inch'], ['cm', 'cm']], state.unit, setUnit)); }
     box.hidden = busy;
     box.className = v.st ? 's-' + v.st : '';
-    box.replaceChildren(mood(v.st), h('b', {}, v.text));
+    box.replaceChildren(mood(v.st), h('span', {}, h('b', {}, v.text), v.tip ? h('small', {}, v.tip) : null));
     $('bestSize').hidden = busy || state.view !== 'studio' || !offSize();
   }
 
-  let pending = false, moving = false, still = null, settle = 0;
+  let pending = false, moving = false, still = null, settle = 0, big = false;
   /* `sliding` is true for each step of a slider. */
   function update3d(sliding) {
     if (!stage) return;
@@ -405,12 +441,12 @@
       const extras = state.fit === 'dressed' && !state.guide ? state.extras : [];
       const look = WP.lookWith(state.look, extras);
       const addOns = (shp) => [].concat(...extras.map(id => WP.buildAccessory(id, shp, pres, look)));
-      stage.setGhost(state.fit === 'fitmap');
+      stage.setPlain(state.fit === 'fitmap');
       /* A moment of "loading" is better than showing one body and then swapping it for another. */
-      if (loading && !two && WP.FIGURES[t.presentation] && !WP.figure(t.presentation)) {
+      if (waiting(t.presentation) && !two) {
         stage.setBody([]); stage.setGarments([]); stage.setCompare(null); stage.setTapes([], s, pres); buildMarkers(false, s);
         stage.view.spread = 0; stage.view.height = s.height; answer();
-        names.append(h('span', {}, 'Loading the figure…'));
+        names.append(h('span', { class: 'loading' }, 'Loading the figure…'));
         stage.draw();
         return;
       }
@@ -441,7 +477,8 @@
         stage.view.spread = 0; stage.view.height = s.height;
       }
       answer();
-      const small = matchMedia('(max-width:700px)').matches;
+      const small = matchMedia('(max-width:700px)').matches && !big;
+      stage.view.unit = state.unit;
       /* The answer card sits to one side of the figure; only the names over a comparison need room above. */
       if (!two) stage.view.head = small ? 6 : 30;
       else stage.view.head = small ? 40 : 46;
@@ -460,7 +497,7 @@
       stage.view.hold = !!marked;
       buildMarkers(state.fit === 'tape' && !two && !previewing && state.view === 'studio', s);
       if (previewing) names.append(h('span', {}, 'Your 3D file'));
-      $('legend').hidden = state.fit !== 'fitmap' || previewing;
+      $('legend').hidden = state.fit !== 'fitmap' || previewing || !$('legend').children.length;
       stage.morphGLB(WP.morphValues(t, state.meas));
       stage.draw();
     });
@@ -473,23 +510,46 @@
     const k = state.theme + t.code + t.version + JSON.stringify(t.defaults);
     return thumbs[k] || (thumbs[k] = stage.thumbnail(WP.buildBody(WP.onFigure(t, t.defaults), t.presentation).parts, t.defaults.height));
   }
-  let loading = !!stage;
+  const arrived = {}, waiting = pres => !!stage && !!WP.FIGURES[pres] && !arrived[pres];
   function loadFigures() {
     if (!stage) return;
-    const wanted = Object.entries(WP.FIGURES).map(([code, name]) => stage.loadFigure(code, name).then(() => true, () => false));
-    Promise.all(wanted).then(done => {
-      loading = false;
-      Object.keys(thumbs).forEach(k => delete thumbs[k]);
-      if (done.includes(false)) toast('A figure could not be loaded, so a simple one is shown.');
-      render();
+    const first = state.presentation, others = Object.keys(WP.FIGURES).filter(p => p !== first);
+    const load = pres => stage.loadFigure(pres, WP.FIGURES[pres]).catch(() => toast('A figure could not be loaded, so a simple one is shown.')).then(() => {
+      arrived[pres] = true;
+      if (pres === state.presentation || state.view === 'saved') render();
     });
+    load(first).then(() => others.forEach(load));
   }
-  const bodyPicture = t => { const src = thumb(t); return h('span', { class: 'pic body' }, src ? h('img', { src, alt: '' }) : icon('person')); };
+  const blank = () => h('span', { class: 'wait' });
+  const bodyPicture = t => { const src = waiting(t.presentation) ? null : thumb(t); return h('span', { class: 'pic body' }, src ? h('img', { src, alt: '' }) : waiting(t.presentation) ? blank() : icon('person')); };
+  /* A saved look is shown as it was worn. Each picture takes a moment to make, so they are drawn one after another. */
+  let drawing = 0;
+  const lookKey = a => state.theme + 'look' + a.id + (a.updated_at || '');
+  function lookPicture(a, t) {
+    const src = thumbs[lookKey(a)];
+    return h('span', { class: 'pic body' }, src ? h('img', { src, alt: '' }) : stage ? blank() : icon('person'));
+  }
+  function drawLooks() {
+    clearTimeout(drawing);
+    drawing = setTimeout(() => {
+      const a = state.view === 'saved' && stage && saved.filter(usable).find(x => !thumbs[lookKey(x)] && !waiting(templates.find(t => t.code === x.humanoid_template_id).presentation));
+      if (!a) return;
+      const t = templates.find(x => x.code === a.humanoid_template_id), real = Object.assign({}, t.defaults, a.measurements), s = WP.onFigure(t, WP.shapeFor(t, real));
+      const outfit = {}, extras = (storedExtras(a) || []).filter(id => WP.accessory(id)), look = WP.lookWith(storedLook(a), extras);
+      known((a.appearance_configuration || {}).outfit, t.presentation).forEach(w => { outfit[WP.garment(w.id).slot] = w; });
+      const worn = dress(s, real, t.presentation, null, outfit);
+      const parts = WP.tucked(WP.buildBody(s, t.presentation, look).parts, worn.covers).concat(worn, ...extras.map(id => WP.buildAccessory(id, s, t.presentation, look)));
+      const src = thumbs[lookKey(a)] = stage.thumbnail(parts, real.height);
+      document.querySelectorAll('.look').forEach(el => { if (el.dataset.look === a.id) el.querySelector('.pic').replaceChildren(h('img', { src, alt: '' })); });
+      drawLooks();
+    }, 30);
+  }
   const SHOT = { cap: [-0.75, 0.25], glasses: [0, 0.14], shoes: [-1.05, 0.5], watch: [-0.25, 0.1] };
   /* Every item is shown as a real picture of itself. */
   function picture(id) {
     const extra = WP.accessory(id), item = extra || WP.garment(id);
     if (!stage) return gicon(item);
+    if (!extra && waiting(state.presentation)) return blank();
     const p = extra ? 'male' : state.presentation, key = state.theme + p + id;
     if (!thumbs[key]) {
       const t = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = extra ? t.defaults : WP.onFigure(t, t.defaults);
@@ -502,12 +562,12 @@
   /* ---------- Small pieces ---------- */
   let meters = {};
   function meter(key) {
-    const m = WP.measure(key), t = tpl();
-    const num = h('input', { type: 'number', id: 'n-' + key, min: m.min, max: m.max, step: m.step, 'aria-label': m.label + ' in ' + m.unit });
-    const range = h('input', { type: 'range', id: 'r-' + key, min: m.min, max: m.max, step: m.step, 'aria-label': m.label });
+    const m = WP.measure(key), t = tpl(), u = scaleOf(m), name = nameOf(key);
+    const num = h('input', { type: 'number', inputmode: 'decimal', id: 'n-' + key, min: u.out(m.min), max: u.out(m.max), step: u.k === 1 ? m.step : 0.1, 'aria-label': name + ' in ' + u.unit });
+    const range = h('input', { type: 'range', id: 'r-' + key, min: m.min, max: m.max, step: m.step, 'aria-label': name });
     const r = m.estimateOnly ? null : WP.range(t, key);
-    const box = h('div', { class: 'meter' }, h('div', { class: 'top2' }, h('span', {}, m.label + (m.estimateOnly ? ' (estimate input)' : '')), h('span', { class: 'row' }, num, h('small', {}, m.unit))), range,
-      r ? h('small', {}, 'Supports ' + cm(r.min) + ' to ' + cm(r.max)) : null);
+    const box = h('div', { class: 'meter' }, h('div', { class: 'top2' }, h('span', {}, name), h('span', { class: 'row' }, num, h('small', {}, u.unit))), range,
+      h('small', {}, r ? 'This figure can show ' + u.out(r.min) + ' to ' + u.out(r.max) + ' ' + u.unit : 'Only used to guess the other sizes'));
     let before = false;
     const apply = (v, sliding) => {
       if (!isFinite(v)) return;
@@ -519,16 +579,16 @@
       refresh(); update3d(sliding);
     };
     range.addEventListener('input', () => apply(parseFloat(range.value), true));
-    num.addEventListener('change', () => { apply(parseFloat(num.value)); before = false; });
+    num.addEventListener('change', () => { apply(u.back(parseFloat(num.value))); before = false; });
     range.addEventListener('change', () => { before = false; });
     [range, num].forEach(el => el.addEventListener('focus', () => { state.focus = key; update3d(); }));
-    meters[key] = { box, num, range, r };
+    meters[key] = { box, num, range, r, u };
     return box;
   }
   function syncMeters() {
     Object.entries(meters).forEach(([k, el]) => {
       const v = state.meas[k];
-      if (document.activeElement !== el.num) el.num.value = v === undefined ? '' : v;
+      if (document.activeElement !== el.num) el.num.value = v === undefined ? '' : el.u.out(v);
       if (v !== undefined) el.range.value = v;
       el.box.classList.toggle('out', !!el.r && (v < el.r.min - 0.01 || v > el.r.max + 0.01));
     });
@@ -539,8 +599,8 @@
   const card = (title, ...kids) => h('section', { class: 'card' }, title ? h('h2', {}, title) : null, ...kids);
   const seg = (label, list, current, pick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
     list.map(([v, text, ic]) => h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(current === v), onclick: () => pick(v) }, ic ? icon(ic) : null, text)));
-  const drawer = (id, ic, title, ...kids) => h('details', { class: 'drawer', id, open: !!state.open[id], ontoggle: e => { state.open[id] = e.target.open; } },
-    h('summary', {}, icon(ic), h('span', {}, title)), h('div', { class: 'inside' }, ...kids));
+  const drawer = (id, ic, title, sub, ...kids) => h('details', { class: 'drawer', id, open: !!state.open[id], ontoggle: e => { state.open[id] = e.target.open; } },
+    h('summary', {}, icon(ic), h('span', {}, h('b', {}, title), sub ? h('small', {}, sub) : null)), h('div', { class: 'inside' }, ...kids));
   const nextButton = (text, step) => h('button', { type: 'button', class: 'primary big next', onclick: () => goStep(step) }, h('span', {}, text), icon('arrow'));
 
   function goStep(n) {
@@ -574,25 +634,36 @@
       step: '0.5', placeholder: String(inch ? Math.round(ex / IN) : ex), value: state.given[k] === undefined ? '' : toUnit(state.given[k]), onfocus: tape(k),
       oninput: e => { const v = parseFloat(e.target.value); if (isFinite(v)) state.given[k] = inch ? v * IN : v; else delete state.given[k]; }
     }));
-    return h('form', { id: 'ownForm', onsubmit: e => {
+    const w = scaleOf(WP.measure('weight')), weight = h('label', {}, 'Weight (' + (inch ? 'pounds' : 'kg') + ')', num('g-weight', {
+      placeholder: String(Math.round((female ? 62 : 74) / w.k)), value: state.given.weight === undefined ? '' : Math.round(state.given.weight / w.k),
+      oninput: e => { const v = parseFloat(e.target.value); if (isFinite(v)) state.given.weight = v * w.k; else delete state.given.weight; } }));
+    return h('form', { id: 'ownForm', novalidate: true, onsubmit: e => {
       e.preventDefault();
       if (document.activeElement) document.activeElement.blur();
       if (!state.given.height) return toast('First type your height.');
-      const wrong = ['height', chestKey(), 'waist', 'hip'].find(k => { const v = state.given[k], m = WP.measure(k); return v !== undefined && (v < m.min - 1 || v > m.max + 1); });
+      const wrong = ['height', 'weight', chestKey(), 'waist', 'hip'].find(k => { const v = state.given[k], m = WP.measure(k); return v !== undefined && (v < m.min - 1 || v > m.max + 1); });
       if (wrong) return toast('Please check your ' + PART_OR_HEIGHT[wrong] + '. That number looks wrong.');
-      ranked = WP.recommend(state.presentation, state.given, templates);
-      if (ranked[0]) {
-        selectTemplate(ranked[0].template.code, true); resize(); state.comparing = false;
-        toast('Done. The figure now has your size.');
+      /* What was left out is guessed from height and weight, when there is a weight. */
+      const typed = [chestKey(), 'waist', 'hip'].filter(k => state.given[k] !== undefined), guess = state.given.weight && typed.length < 3;
+      const all = guess ? WP.estimate(state.presentation, state.given.height, state.given.weight) : {}, sizes = Object.assign({}, state.given);
+      if (guess) [chestKey(), 'waist', 'hip'].forEach(k => { if (sizes[k] === undefined) sizes[k] = all[k]; });
+      const near = WP.recommend(state.presentation, sizes, templates)[0];
+      if (near) {
+        selectTemplate(near.template.code, true);
+        if (guess) state.meas = Object.assign({}, typed.length ? state.meas : all, Object.fromEntries(['weight', chestKey(), 'waist', 'hip'].map(k => [k, sizes[k]])));
+        state.guessed = !!guess; resize(); state.comparing = false;
+        /* on a phone the form keeps the picture small, so it closes to show the result */
+        if (matchMedia('(max-width:700px)').matches) { state.open.own = false; window.scrollTo(0, 0); }
+        toast(guess ? 'Done. Sizes you left out are a guess.' : 'Done. The figure now has your size.');
       }
       render();
     } },
-      seg('Measure in', [['in', 'Inch'], ['cm', 'Centimetre']], state.unit, v => { state.unit = v; render(); }),
-      h('div', { class: 'form' }, height, field(chestKey(), female ? 'Bust' : 'Chest', female ? 92 : 97), field('waist', 'Waist', female ? 76 : 84), field('hip', 'Hips', 98)),
-      h('p', { class: 'mute' }, 'Tap a box and the tape on the picture shows where to measure. Skip what you do not know.'),
+      unitChoice(),
+      h('div', { class: 'form' }, height, weight, field(chestKey(), female ? 'Bust' : 'Chest', female ? 92 : 97), field('waist', 'Waist', female ? 76 : 84), field('hip', 'Hips', 98)),
+      h('p', { class: 'mute' }, 'Skip what you do not know. With your weight, the app guesses the rest. Tap a size box to see where to measure.'),
       h('button', { type: 'submit', class: 'primary big' }, 'Use my size'));
   }
-  const PART_OR_HEIGHT = { height: 'height', chest: 'chest', bust: 'bust', waist: 'waist', hip: 'hips' };
+  const PART_OR_HEIGHT = { height: 'height', weight: 'weight', chest: 'chest', bust: 'bust', waist: 'waist', hip: 'hips' };
   function styleForm() {
     const set = (k, v) => { remember(); state.look = Object.assign({}, state.look, { [k]: v }, k === 'skin' ? { ownSkin: false } : null); render(); };
     const sw = (k, list, labelFor) => h('div', { class: 'swatches' }, list.map(([v, color]) => h('button', { type: 'button', style: 'background:' + color, 'data-look': k + v, 'aria-label': labelFor(v), title: labelFor(v), 'aria-pressed': String(state.look[k] === v), onclick: () => set(k, v) })));
@@ -610,22 +681,22 @@
       h('h3', {}, 'Hair colour'), sw('hairColor', Object.entries(WP.HAIR_COLORS), v => v),
       h('div', { class: 'form' }, pick('hair', 'Hair', WP.HAIRSTYLES), pick('facialHair', 'Beard', WP.FACIAL), pick('face', 'Face shape', Object.keys(WP.FACES)))];
   }
-  /* Fine sliders for tailors and shop staff. All in cm. */
+  /* Fine sliders for tailors and shop staff. */
   function expertForm() {
     const t = tpl();
     const group = g => WP.MEASURES.filter(m => m.group === g && WP.appliesTo(m, t.presentation)).map(m => meter(m.key));
-    return [h('div', { class: 'row' },
+    return [unitChoice(), h('div', { class: 'row' },
       h('button', { type: 'button', id: 'undo', onclick: undo }, 'Undo'),
       h('button', { type: 'button', id: 'resetBody', onclick: () => { remember(); state.meas = Object.assign({}, tpl().defaults); state.mine = false; state.look = WP.defaultAppearance(state.presentation); render(); } }, 'Reset'),
       h('button', { type: 'button', id: 'estimate', onclick: () => {
-        remember(); state.meas = WP.estimate(state.presentation, state.meas.height, state.meas.weight); state.mine = true; refresh(); update3d();
+        remember(); state.meas = WP.estimate(state.presentation, state.meas.height, state.meas.weight); state.mine = state.guessed = true; refresh(); update3d();
         toast('Guessed from height and weight. Measure with a tape to be sure.');
       } }, 'Guess from height and weight')),
       live(h('div', { class: 'stack', id: 'warnings' }), warnings),
       group('primary'),
       h('details', { class: 'more', id: 'adv', open: !!state.open.adv, ontoggle: e => { state.open.adv = e.target.open; } }, h('summary', {}, 'More measurements'), group('advanced')),
       h('details', { class: 'more', id: 'cal', open: !!state.open.cal, ontoggle: e => { state.open.cal = e.target.open; } }, h('summary', {}, 'Accuracy check'),
-        h('p', { class: 'mute' }, 'Girth read back from the 3D figure, compared with the number it was asked to make.'),
+        h('p', { class: 'mute' }, 'Girth read back from the 3D figure, compared with the number it was asked to make. In centimetres.'),
         live(h('div', { class: 'scroll' }), () => {
           const s = shape(), got = WP.measureMesh(s, t.presentation);
           return h('table', {}, h('thead', {}, h('tr', {}, ['', 'Asked', 'On figure', 'Error'].map(x => h('th', {}, x)))),
@@ -642,10 +713,10 @@
         return h('button', { type: 'button', class: 'pickcard', 'data-code': t.code, 'aria-pressed': String(on), onclick: () => pickBody(t.code) },
           bodyPicture(t), h('b', {}, bodyName(t)), on ? icon('tick', 'tick') : null);
       })),
-      state.mine ? h('p', { class: 'note good', id: 'mine' }, 'The figure is using your own size.') : null,
-      drawer('own', 'ruler', 'I know my size', ownForm()),
-      drawer('style', 'brush', WP.figure(tpl().presentation) ? 'Skin colour' : 'Skin and hair', styleForm()),
-      drawer('expert', 'tools', 'Fine settings', expertForm()),
+      state.mine ? h('p', { class: 'note good', id: 'mine' }, state.guessed ? 'The figure is using your height and weight. The other sizes are a guess: measure with a tape to be sure.' : 'The figure is using your own size.') : null,
+      drawer('own', 'ruler', 'I know my size', 'Type your height and weight', ownForm()),
+      drawer('style', 'brush', WP.figure(tpl().presentation) ? 'Skin colour' : 'Skin and hair', null, styleForm()),
+      drawer('expert', 'tools', 'Fine settings', null, expertForm()),
       nextButton('Next: pick clothes', 2)];
   }
 
@@ -663,22 +734,22 @@
     const extra = WP.accessory(item.id), w = extra ? null : wornAs(item.id), on = extra ? state.extras.includes(item.id) : !!w;
     const rec = extra ? null : WP.recommendSize(item, state.meas, state.presentation, state.pref);
     const r = w ? fitOf(w) : null;
-    const said = r ? pill(r.worst) : h('span', { class: 'badge' }, extra ? 'One size' : rec.best ? 'Best size ' + rec.best.size : 'No size fits');
-    const why = r ? [where(r), rec.best ? '' : 'No size of this fits you.'].filter(Boolean).join(' ') : '';
+    const at = r && where(r), said = r ? pill(r.worst, at.main) : h('span', { class: 'badge' }, extra ? on ? 'Wearing' : 'One size' : rec.best ? 'Best size ' + rec.best.size : 'No size fits you');
+    const why = r ? at.rest.concat(rec.best && rec.best.size === w.size ? [] : advice(w)).join(' ') : '';
     return h('div', { class: 'tile' + (on ? ' on' : ''), 'data-tile': item.id },
       h('div', { class: 'top' },
         h('button', { type: 'button', class: 'pickcard item', 'data-item': item.id, 'aria-pressed': String(on), 'aria-label': item.name, onclick: () => toggle(item.id) },
-          h('span', { class: 'pic' }, picture(item.id))),
+          h('span', { class: 'pic' }, picture(item.id)), on ? icon('tick', 'tick') : null),
         h('div', { class: 'info' },
           h('div', { class: 'name' }, h('b', {}, item.name),
-            h('button', { type: 'button', class: on ? 'wear primary' : 'wear', 'data-wear': item.id, 'aria-label': (on ? 'Take off ' : 'Try on ') + item.name, onclick: () => toggle(item.id) }, on ? [icon('tick'), 'Wearing'] : 'Try on')),
+            h('button', { type: 'button', class: on ? 'wear quiet' : 'wear', 'data-wear': item.id, 'aria-label': (on ? 'Take off ' : 'Try on ') + item.name, onclick: () => toggle(item.id) }, on ? 'Take off' : 'Try on')),
           said,
           why ? h('p', { class: 'why' }, why) : null)),
       rec ? sizePicker(item, rec, w) : null);
   }
   function clothesStep() {
-    return [h('div', { class: 'listhead' }, h('h2', {}, 'Clothes'), h('span', { class: 'mute' }, '★ best size')),
-      h('p', { class: 'mute samples' }, 'These sizes are samples, not from a real shop.'),
+    return [h('div', { class: 'listhead' }, h('h2', {}, 'Pick your clothes'), h('span', { class: 'mute key' }, h('i', { 'aria-hidden': 'true' }, '★'), 'best for you')),
+      h('p', { class: 'mute samples' }, 'Sample sizes, not from a real shop.'),
       h('div', { class: 'cards items' }, wearable().map(itemTile)),
       h('div', { class: 'listhead' }, h('h2', {}, 'Extras')),
       h('div', { class: 'cards items' }, WP.ACCESSORIES.map(itemTile))];
@@ -690,7 +761,7 @@
     if (state.cmpKind === 'bodies') {
       const [a, b] = two.map(x => x.template), keys = WP.MEASURES.filter(m => m.group === 'primary' && WP.appliesTo(m, t.presentation) && !m.estimateOnly);
       return h('table', {}, h('thead', {}, h('tr', {}, ['', bodyName(a), bodyName(b)].map(x => h('th', {}, x)))),
-        h('tbody', {}, keys.map(m => h('tr', {}, h('td', {}, m.label), h('td', {}, fmt(m.key, a.defaults[m.key])), h('td', {}, fmt(m.key, b.defaults[m.key]))))));
+        h('tbody', {}, keys.map(m => h('tr', {}, h('td', {}, nameOf(m.key)), h('td', {}, fmt(m.key, a.defaults[m.key])), h('td', {}, fmt(m.key, b.defaults[m.key]))))));
     }
     const w = wornAs(state.sel), [a, b] = two.map(x => fitOf(w, x.size));
     return h('table', {}, h('thead', {}, h('tr', {}, ['', 'You', 'Size ' + a.size, 'Size ' + b.size].map(x => h('th', {}, x)))),
@@ -764,30 +835,34 @@
     if (clothes.length) box.append(h('h3', {}, 'Clothes'), h('ul', {}, clothes.map(clothRow)));
     if (extras.length) box.append(h('h3', {}, 'Extras'), h('ul', {}, extras.map(extraRow)));
     box.append(h('div', { class: 'wearfoot' }, h('button', { type: 'button', class: 'primary big', id: 'saveLook', onclick: saveLook }, icon('heart'), h('span', {}, 'Save this look')),
-      h('button', { type: 'button', class: 'link', id: 'removeAll', onclick: () => { state.worn = {}; state.extras = []; state.sel = null; state.comparing = false; render(); } }, 'Take everything off')));
+      h('button', { type: 'button', class: 'link', id: 'removeAll', onclick: removeAll }, 'Take everything off')));
   }
 
   /* ---------- Saved looks ---------- */
   let armed = null;
   function savedPanel(box) {
-    box.append(h('h2', {}, 'My saved looks'),
-      h('p', { class: 'mute' }, remote() ? 'Only you can see these.' : storageReady ? 'Saved on this device only.' : 'Loading your saved looks.'));
+    box.append(h('div', { class: 'stack tight' }, h('h2', {}, 'My looks'),
+      h('p', { class: 'mute' }, remote() ? 'Only you can see these.' : storageReady ? 'Saved on this device only.' : 'Loading your saved looks.')));
     const list = saved.filter(usable).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-    if (!list.length && storageReady) box.append(h('p', { class: 'note' }, 'Nothing saved yet. Press “Save this look” to keep one.'));
+    if (!list.length && storageReady) {
+      box.append(h('div', { class: 'empty' }, icon('heart'), h('p', {}, 'Nothing saved yet. Put on some clothes, then press Save.'),
+        h('button', { type: 'button', class: 'primary', onclick: () => { state.step = 2; location.hash = 'studio'; } }, 'Pick clothes')));
+      return;
+    }
     list.forEach(a => {
       const t = templates.find(x => x.code === a.humanoid_template_id), look = a.appearance_configuration || {};
       const items = (Array.isArray(look.outfit) ? look.outfit : []).filter(w => w && WP.garment(w.id)).map(w => WP.garment(w.id).name + ' ' + (WP.garment(w.id).sizes[t.presentation][w.size] ? w.size : ''))
         .concat((storedExtras(a) || []).filter(id => WP.accessory(id)).map(id => WP.accessory(id).name));
-      box.append(h('div', { class: 'look', 'data-look-name': a.avatar_name }, bodyPicture(t),
-        h('div', { class: 'who' }, h('b', {}, a.avatar_name), h('small', {}, items.length ? items.join(', ') : bodyName(t) + ' body'), h('small', {}, 'Height ' + fmt('height', a.measurements.height))),
+      box.append(h('div', { class: 'look', 'data-look': a.id }, lookPicture(a, t),
+        h('div', { class: 'who' }, h('b', {}, a.avatar_name), h('small', {}, items.length ? items.join(', ') : bodyName(t) + ' body'), h('small', {}, 'Height ' + fmt('height', a.measurements.height)),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'primary', onclick: () => openLook(a) }, 'Wear this'),
-          h('button', { type: 'button', onclick: async () => {
+          h('button', { type: 'button', class: armed === a.id ? 'danger' : 'quiet', onclick: async () => {
             if (armed !== a.id) { armed = a.id; render(); return; }
             armed = null; try { await removeAvatar(a); } catch (e) { toast('Could not delete.'); }
-          } }, armed === a.id ? 'Tap again to delete' : 'Delete'),
-          downloads ? h('button', { type: 'button', class: 'link', onclick: () => download(String(a.avatar_name).replace(/[^\w-]+/g, '-') + '.json', a) }, 'Download') : null)));
+          } }, armed === a.id ? 'Tap again to delete' : 'Delete')))));
     });
+    drawLooks();
     box.append(h('a', { class: 'back', href: '#studio' }, 'Back to trying on'));
   }
 
@@ -871,7 +946,7 @@
     const held = keyOf(document.activeElement), keep = panel.scrollTop, keepSide = wearing.scrollTop;
     meters = {}; refreshers = []; state.guide = null;
     document.querySelectorAll('[data-view]:not(main)').forEach(a => { if (a.dataset.view === state.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    $('main').dataset.view = state.view;
+    $('main').dataset.view = state.view; $('main').dataset.tab = state.step === 1 ? 'body' : 'clothes';
     const tabbar = $('tabbar');
     panel.replaceChildren(); wearing.replaceChildren(); tabbar.replaceChildren();
     wearing.className = state.view === 'assets' ? 'stack' : '';
@@ -883,6 +958,7 @@
         if (previewing) return toast('This is your own file. Go back to the mannequin to download one.');
         stage.exportGLB(buf => saveFile('wearperfect-' + state.code + '-glb.zip', zip('wearperfect-' + state.code + '.glb', buf)), () => toast('The figure could not be exported.'));
       } }, 'Download the 3D figure'));
+      if (downloads) panel.append(h('button', { type: 'button', id: 'lookBtn', onclick: () => download('wearperfect-look.json', record()) }, 'Download this look and its sizes'));
     }
     if (state.view !== 'assets') wearingCard(wearing);
     $('quickSave').hidden = state.view !== 'studio' || !(wornList().length + extraList().length);
@@ -891,20 +967,28 @@
     answer();
     refresh();
     if (state.view !== 'assets') refreshers.push(() => { wearing.replaceChildren(); wearingCard(wearing); });
-    refreshers.push(fitControls, answer);
+    refreshers.push(fitControls, answer, legend, remind);
+    remind();
     panel.scrollTop = keep; wearing.scrollTop = keepSide;
     if (held) { const el = document.querySelector(held); if (el) el.focus({ preventScroll: true }); }
     update3d();
   }
+  /* Only the colours that can be seen on the figure now: a top hides the waist and hips of the trousers. */
   function legend() {
-    $('legend').replaceChildren(...['loose', 'good', 'snug', 'stretched', 'tight', 'wont'].map(k => h('span', {}, h('i', { style: 'background:' + TONE[k] }), WP.STATES[k].label)));
+    const used = new Set(), two = pairing(), hidden = z => (state.worn.top || state.worn.full) && ['waist', 'hip'].includes(z.zone);
+    (two && state.cmpKind === 'bodies' ? two.map(x => x.template.defaults) : [state.meas]).forEach(meas => wornList().forEach(w => {
+      const sizes = two && state.cmpKind === 'sizes' && w.id === state.sel ? state.cmpSizes : [w.size];
+      sizes.forEach(size => WP.evaluate(WP.garment(w.id), size, meas, state.presentation, state.pref).zones.forEach(z => { if (WP.garment(w.id).slot !== 'bottom' || !hidden(z)) used.add(z.state); }));
+    }));
+    $('legend').replaceChildren(...['wont', 'tight', 'stretched', 'snug', 'good', 'loose'].filter(k => used.has(k)).map(k => h('span', {}, h('i', { style: 'background:' + TONE[k] }), WP.STATES[k].label)));
   }
   function route() {
     const raw = location.hash.slice(1), old = OLD_HASH[raw];
     if (old) { state.step = old.step; if (old.open) state.open[old.open] = true; }
     const next = VIEWS.includes(raw) ? raw : 'studio';
     if (next !== state.view) {
-      state.view = next; state.focus = null; armed = null;
+      state.view = next; state.focus = null; armed = null; $('toast').classList.remove('show', 'asks');
+      setBig(false);
       if (next !== 'studio') { state.comparing = false; state.fit = 'dressed'; }
       if (previewing && next !== 'assets') { stage.hideGLB(); previewing = false; }
       window.scrollTo(0, 0);
@@ -915,6 +999,22 @@
   }
 
   /* ---------- Picture buttons ---------- */
+  /* On a phone the picture can fill the screen. The phone's own Back button closes it as well. */
+  function setBig(on) {
+    if (on === big) return;
+    if (!on && history.state && history.state.big) { history.back(); return; }   /* comes back here through popstate */
+    showBig(on);
+    if (on) try { history.pushState({ big: true }, ''); } catch (e) { /* then only the button closes it */ }
+  }
+  function showBig(on) {
+    big = on;
+    $('main').classList.toggle('big', on); document.documentElement.classList.toggle('still', on);
+    const b = document.querySelector('[data-tool=full]');
+    b.setAttribute('aria-pressed', String(on)); b.querySelector('span').textContent = on ? 'Close' : 'Bigger';
+    if (stage && !on) stage.reset();
+    update3d();
+  }
+  window.addEventListener('popstate', () => { if (big && !(history.state && history.state.big)) showBig(false); });
   /* On an ordinary web page the browser saves the file itself. A phone or tablet opens its share
      sheet for a picture, which is where "Save Image" is; anything else becomes a normal download. */
   const browserSave = {
@@ -951,6 +1051,7 @@
     document.querySelectorAll('.tools button').forEach(b => b.addEventListener('click', () => {
       const tool = b.dataset.tool;
       if (tool === 'turn') stage.turn(Math.PI / 4);
+      if (tool === 'full') setBig(!big);
       if (tool === 'in') stage.zoom(1.2);
       if (tool === 'out') stage.zoom(1 / 1.2);
       if (tool === 'reset') { stage.reset(); state.focus = null; update3d(); }
@@ -995,7 +1096,29 @@
     }, () => {});
     if (state.view === 'saved' || state.view === 'assets') render();
   }
-  const KEEP = ['step', 'meas', 'mine', 'look', 'given', 'worn', 'extras', 'compare', 'pref', 'sel', 'fit', 'open', 'unit', 'comparing', 'cmpKind', 'cmpSizes', 'theme'];
+  const KEEP = ['step', 'meas', 'mine', 'guessed', 'look', 'given', 'worn', 'extras', 'compare', 'pref', 'sel', 'fit', 'open', 'unit', 'comparing', 'cmpKind', 'cmpSizes', 'theme'];
+  /* On an ordinary web page the body and clothes are kept on this device, so that opening the page again,
+     or a phone that drops the tab, does not lose them. Only known clothes and sizes are taken back. */
+  const VISIT = 'wearperfect.visit', KEPT = ['step', 'meas', 'mine', 'guessed', 'look', 'given', 'worn', 'extras', 'pref', 'unit'];
+  let reminder = 0;
+  function remind() {
+    if (window.claude) return;
+    clearTimeout(reminder);
+    reminder = setTimeout(() => { try { localStorage.setItem(VISIT, JSON.stringify(Object.fromEntries(['code'].concat(KEPT).map(k => [k, state[k]])))); } catch (e) { /* then the next visit starts fresh */ } }, 300);
+  }
+  function lastVisit() {
+    if (window.claude) return null;
+    try {
+      const d = JSON.parse(localStorage.getItem(VISIT)), t = d && WP.TEMPLATES.find(x => x.code === d.code);
+      if (!t || !Object.keys(t.defaults).every(k => isFinite(d.meas[k]) && d.meas[k] !== null)) return null;
+      const out = { code: d.code, worn: {}, extras: (Array.isArray(d.extras) ? d.extras : []).filter(id => WP.accessory(id)), look: storedLook({ humanoid_template_id: d.code, appearance_configuration: d.look }) };
+      known(Object.values(d.worn || {}), t.presentation).forEach(w => { out.worn[WP.garment(w.id).slot] = { id: w.id, size: w.size }; });
+      out.given = Object.fromEntries(Object.entries(d.given || {}).filter(([k, v]) => WP.measure(k) && isFinite(v) && v !== null));
+      out.meas = Object.fromEntries(Object.keys(t.defaults).map(k => [k, d.meas[k]]));
+      out.step = d.step; out.mine = !!d.mine; out.guessed = !!d.guessed; out.unit = d.unit === 'cm' ? 'cm' : 'in'; out.pref = PREFS.some(p => p[0] === d.pref) ? d.pref : 'regular';
+      return out;
+    } catch (e) { return null; }
+  }
   function boot(data) {
     if (data && data.code && WP.template(data.code)) {
       selectTemplate(data.code);
@@ -1015,5 +1138,5 @@
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => Object.fromEntries(['code'].concat(KEEP).map(k => [k, state[k]])));
-  if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+  if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || lastVisit() || {});
 })();

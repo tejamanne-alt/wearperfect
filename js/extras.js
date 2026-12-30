@@ -10,10 +10,11 @@
     { id: 'cap', name: 'Cap', color: '#2f62b8' },
     { id: 'glasses', name: 'Sunglasses', color: '#24242a' },
     { id: 'shoes', name: 'Shoes', color: '#e2463c' },
-    { id: 'watch', name: 'Watch', color: '#e0ac33' }
+    { id: 'watch', name: 'Watch', color: '#b8bec8' }
   ];
   WP.accessory = id => WP.ACCESSORIES.find(a => a.id === id);
 
+  const FRAME = '#aab1bc';   /* silver */
   const paint = (part, color) => { part.colors = Array(part.pos.length / 3).fill(color); part.doubleSide = true; return part; };
   const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -72,13 +73,13 @@
     const h = f.head;
     const y = h ? h.eyeY : hc[1] + ry * 0.07, z = h ? h.eyeZ + 1.9 : front - rz * 0.075 + 0.8, x = h ? h.eyeX : rx * 0.37;
     [-1, 1].forEach(s => {
-      parts.push(paint(ellipsoid('glasses_rim', [s * x, y, z - 0.18], 2.5, 1.75, 0.3, 24, 12), '#d8a93a'));
+      parts.push(paint(ellipsoid('glasses_rim', [s * x, y, z - 0.18], 2.5, 1.75, 0.3, 24, 12), FRAME));
       parts.push(paint(ellipsoid('glasses_lens', [s * x, y, z], 2.15, 1.45, 0.34, 24, 12), color));
       const side = h ? [s * (h.earX - 0.3), y + 0.4, z - 5.2] : [s * rx * 1.02, y + 0.2, hc[2] + rz * 0.45];
-      parts.push(paint(rod('glasses_arm', [s * (x + 2.3), y + 0.3, z - 0.2], side, 0.28), '#d8a93a'));
-      parts.push(paint(rod('glasses_arm', side, h ? [s * (h.earX + 0.1), y + 0.3, h.earZ - 0.6] : [s * rx * 1.07, y - 0.2, hc[2] - 0.8], 0.28), '#d8a93a'));
+      parts.push(paint(rod('glasses_arm', [s * (x + 2.3), y + 0.3, z - 0.2], side, 0.28), FRAME));
+      parts.push(paint(rod('glasses_arm', side, h ? [s * (h.earX + 0.1), y + 0.3, h.earZ - 0.6] : [s * rx * 1.07, y - 0.2, hc[2] - 0.8], 0.28), FRAME));
     });
-    parts.push(paint(rod('glasses_bridge', [-x + 2.2, y + 0.55, z], [x - 2.2, y + 0.55, z], 0.28), '#d8a93a'));
+    parts.push(paint(rod('glasses_bridge', [-x + 2.2, y + 0.55, z], [x - 2.2, y + 0.55, z], 0.28), FRAME));
     return parts;
   }
 
