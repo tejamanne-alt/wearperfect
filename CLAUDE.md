@@ -50,6 +50,7 @@ After changing body type values in `js/body.js`, regenerate the seed file:
     node tools/make_seed.js > supabase/002_seed_templates.sql
 
 ## Rules from the owner
+- Work on the `main` branch: commit there, not on a separate branch.
 - Easy enough for someone with little schooling. Plain words, obvious buttons, no clutter.
 - Two tabs, Body and Clothes, pinned at the top of the left panel.
 - "Does it fit?" lives in the middle panel, next to the figure.
