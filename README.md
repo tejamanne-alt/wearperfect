@@ -1,0 +1,69 @@
+# WearPerfect fitting room
+
+A working prototype of the Meshy-based humanoid architecture, plus the database and asset pipeline.
+
+## What is here
+- `index.html`, `css/`, `js/`: the app. All twelve bodies, and every slider under Fine settings, are
+  made from two textured Meshy-derived figures in `models/`. `js/figure.js` stretches their lengths,
+  scales each girth and smooths the difference over the surface. The two "Medium" bodies
+  (HUM_M_02, HUM_F_02) are the figures untouched. The calibration gains in that file were worked out
+  from these two meshes and need redoing for new ones. A figure keeps its own face and hair, so only
+  skin colour can be changed on it. The code-drawn mannequins appear only if a model fails to load.
+  `tools/make_web_figures.py` turns a `model_lod1.glb` and its measurements into those files.
+  One screen. The left panel has two tabs, pinned at the top while the list scrolls: Body (six body
+  pictures, or type your size in feet and inches or centimetres, with the tape on the figure showing
+  where to measure) and Clothes (one tile per row, each with a same-sized picture, its fit, a Try on /
+  Wearing button and, for clothes, one row of sizes with a star on the best one). The middle panel answers "does it fit?": the views
+  My clothes, Tight spots and Measure on the figure, one plain answer and a "best size"
+  button on it, and below it how you like clothes to sit and a side-by-side comparison. A "You're
+  wearing" list sums up everything on the figure, with its size, fit and a remove button. On a phone the figure stays at the top with a Save button, only Turn and Photo beside it (drag turns,
+  two fingers zoom).
+  Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
+  Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and
+  downloads are behind "For shop staff" in the footer. "My looks" keeps saved outfits.
+  Light theme by default; the header button switches to dark and the choice is remembered in the
+  browser (`data-skin` on the root; colours are tokens at the top of `css/app.css`).
+  The look is a plain application shell: a grey surround, one white panel split by hairlines,
+  near-black main actions, soft tinted fit badges and the Inter typeface (`fonts/`). The components
+  are hand-written CSS; no UI kit is included.
+- `supabase/`: `001_avatars_schema.sql` (tables, access rules, storage buckets), then
+  `002_seed_templates.sql` (the 12 templates as drafts).
+- `blender/prepare_humanoid.py`: raw Meshy export to rigged, calibrated, LOD GLB files.
+- `tools/export_dev_glb.js`: development stand-in GLBs in the storage layout.
+- `assets/humanoids/`: the two prepared figures that `models/` is built from.
+- `CLAUDE.md`: how the code fits together and the rules to keep when changing it.
+- `tests/`: logic checks and database access-rule checks.
+
+## Commands
+    npm install
+    npm start                  # http://localhost:8080
+    npm test                   # logic checks
+    npm run test:ui            # browser walk-through; needs `pip install -r requirements.txt` and Chrome or Chromium
+    node tools/calibrate_figures.js
+    node tools/export_dev_glb.js dist
+    blender -b -P blender/prepare_humanoid.py -- --input raw.glb --code HUM_M_02 \
+        --presentation male --height 175 --out dist
+
+Database checks, on a throwaway plain Postgres only, never on a Supabase project:
+    cd tests && psql -v ON_ERROR_STOP=1 -q -f supabase_stubs.sql -f ../supabase/001_avatars_schema.sql \
+        -f ../supabase/002_seed_templates.sql -f supabase_test.sql
+
+## Tested so far
+- The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px, with a stand-in
+  for the artifact database and downloads. It has not been tried by real first-time users.
+- Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
+- The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
+  development mannequins. On the Meshy pair the files pass the in-app checker apart from the
+  compression warning. Its report still asks a person to check the inseam landmark (touching thighs)
+  and self-intersections with every size at its limit at once. The male mannequin's neck does not
+  calibrate.
+
+## Not done
+- Retopology and weight-paint review. Separate sculpted models for each body type.
+- The figures and their clothes have not been tried on a real iPhone.
+- Cloth simulation and collision. Garments and size charts are generic samples.
+- In the app: other languages (the words are English only), LOD switching, mesh and texture compression, device detection.
+- Garment morph targets. Drive them from size and stretch, never from the body's morph weights,
+  or garments would grow to fit, which breaks the "never auto-enlarge" requirement.
+- The morph name list in the spec has nothing for forearm, wrist, underbust, back width, ankle,
+  posture or shoulder slope.

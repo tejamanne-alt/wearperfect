@@ -1,0 +1,84 @@
+# WearPerfect: notes for Claude Code
+
+A virtual fitting room: pick or set a body, try clothes on a 3D figure, see whether they fit.
+Plain HTML, CSS and JavaScript with no build step, and three.js r128 from jsDelivr. See
+`README.md` for the features and what has been tested.
+
+## Run and check
+    npm install                 # three 0.128, used by the browser tests
+    npm start                   # http://localhost:8080
+    npm test                    # logic checks
+    pip install -r requirements.txt && python3 -m playwright install chromium
+    npm run test:ui             # browser walk-through; screenshots go to /tmp/wearperfect-shots
+
+Set `CHROME` to use a particular browser and `THREE_DIR` to use another copy of three.
+Database checks need a throwaway local Postgres; the command is in `README.md`.
+
+After a visual change, look at the screenshots at phone and desktop widths, in both themes.
+The automated checks do not judge how the figure looks.
+
+## Where things are
+| Path | What it holds |
+|---|---|
+| `js/body.js` | Body types (`ROWS`), measurement ranges, proportion rules, code-drawn mannequins |
+| `js/figure.js` | Reshapes the two real figures to any body type or slider value |
+| `js/fit.js` | Garment size charts and fit verdicts |
+| `js/scene.js` | three.js stage, garments on the figure, measuring tape |
+| `js/app.js` | Screen, state and saved looks |
+| `js/extras.js`, `js/glbcheck.js` | Accessories; GLB asset checker |
+| `models/` | What the app loads: mesh, colour, normal and skin mask for each figure |
+| `assets/humanoids/` | Inputs for `models/`: the prepared male and female "Medium" GLBs and their measurements |
+| `tools/`, `blender/`, `supabase/` | Asset pipeline, seed generator, database schema |
+
+## How the figures work
+There are only two meshes. Every body type and every Fine settings slider is made from them in
+`js/figure.js`: lengths are stretched in bands, girths scaled per height and per limb, and the
+displacement is smoothed. Medium (`HUM_M_02`, `HUM_F_02`) at default values is the untouched mesh.
+`CALIBRATION` in that file corrects each girth for the pull of its neighbours.
+
+To rebuild `models/` from `assets/` (the output is identical to what is committed):
+
+    python3 -I tools/make_web_figures.py male assets/humanoids/male/model_lod1.glb \
+        assets/humanoids/male/measurements.json models
+
+Repeat for `female`. If a mesh changes, run `node tools/calibrate_figures.js` and copy the new
+gains into `CALIBRATION`. It prints gains only; the `bend` values were tuned by hand.
+The raw Meshy FBX exports are not in this repository. The owner has them.
+
+After changing body type values in `js/body.js`, regenerate the seed file:
+
+    node tools/make_seed.js > supabase/002_seed_templates.sql
+
+## Rules from the owner
+- Easy enough for someone with little schooling. Plain words, obvious buttons, no clutter.
+- Two tabs, Body and Clothes, pinned at the top of the left panel.
+- "Does it fit?" lives in the middle panel, next to the figure.
+- Clothes and accessories are tiles with same-sized pictures; size, fit and on/off sit in the tile.
+- A clean "You're wearing" section. "Try on" and "My looks" centred in the header.
+- Light theme by default with a switch to dark. A bit of colour, never gold. Crisp and clean, in
+  the manner of Tailwind's Catalyst demo. Write our own components: Catalyst UI Kit is a paid
+  product, and none of its code belongs in this repository.
+- Never put an employer or company affiliation in code, content, commits or marketing.
+- The SQL in `supabase/` has never been run on a real project. Ask before applying anything.
+- This repository is public. Never commit keys, tokens or personal details.
+- Garments never enlarge to fit a body. A shortfall under 1 cm reads "A bit tight".
+
+## State at handoff (30 December 2026)
+Logic checks, the browser walk-through and the database checks pass. Every body type gets a size
+in every garment and recommends itself from its own height and weight. All figures are drawn at
+one scale (`FRAME_HEIGHT` in `js/scene.js`), so height differences show. Not yet tried on a real
+iPhone, though that is what the owner mostly uses.
+
+The owner also has a private copy hosted as a Claude artifact. Changes here do not reach it.
+Outside that host, saved looks stay in the browser, and the Photo button and the shared staff
+library are unavailable.
+
+## Known issues
+- The blue shoulder-width ruler floats above the shoulders.
+- Dark shapes show through the translucent head in the "Tight spots" view.
+- Dress armholes are a little rough.
+- On a phone, the shoulder label overlaps the face in the "Measure" view.
+- A slider step takes about 29 ms to reshape the figure.
+
+## Not done
+See "Not done" in `README.md`.

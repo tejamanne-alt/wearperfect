@@ -1,0 +1,157 @@
+{
+  "code": "HUM_F_02",
+  "version": "v1",
+  "unit": "cm",
+  "default_measurements": {
+    "height": 163,
+    "weight": 62,
+    "shoulder": 38.5,
+    "chest": 94,
+    "bust": 100,
+    "waist": 77.5,
+    "hip": 105,
+    "thigh": 61,
+    "neck": 35.5,
+    "upperArm": 29.5,
+    "forearm": 23.5,
+    "wrist": 15.5,
+    "underbust": 80.5,
+    "backWidth": 35,
+    "calf": 35.5,
+    "ankle": 22,
+    "inseam": 74,
+    "torsoLength": 60.5,
+    "armLength": 55.5,
+    "legLength": 83,
+    "posture": 3,
+    "shoulderSlope": 19
+  },
+  "supported_measurements": {
+    "height": {
+      "min": 154,
+      "max": 172,
+      "def": 163
+    },
+    "weight": {
+      "min": 35,
+      "max": 160,
+      "def": 62
+    },
+    "shoulder": {
+      "min": 35,
+      "max": 42,
+      "def": 38.5
+    },
+    "chest": {
+      "min": 85.5,
+      "max": 104.5,
+      "def": 94
+    },
+    "bust": {
+      "min": 91,
+      "max": 111,
+      "def": 100
+    },
+    "waist": {
+      "min": 70.5,
+      "max": 86,
+      "def": 77.5
+    },
+    "hip": {
+      "min": 95.5,
+      "max": 116.5,
+      "def": 105
+    },
+    "thigh": {
+      "min": 55.5,
+      "max": 67.5,
+      "def": 61
+    },
+    "neck": {
+      "min": 32.5,
+      "max": 39.5,
+      "def": 35.5
+    },
+    "upperArm": {
+      "min": 27,
+      "max": 32.5,
+      "def": 29.5
+    },
+    "forearm": {
+      "min": 21.5,
+      "max": 26,
+      "def": 23.5
+    },
+    "wrist": {
+      "min": 14,
+      "max": 17,
+      "def": 15.5
+    },
+    "underbust": {
+      "min": 73.5,
+      "max": 89.5,
+      "def": 80.5
+    },
+    "backWidth": {
+      "min": 31,
+      "max": 39,
+      "def": 35
+    },
+    "calf": {
+      "min": 32.5,
+      "max": 39.5,
+      "def": 35.5
+    },
+    "ankle": {
+      "min": 20,
+      "max": 24.5,
+      "def": 22
+    },
+    "inseam": {
+      "min": 68,
+      "max": 80,
+      "def": 74
+    },
+    "torsoLength": {
+      "min": 55,
+      "max": 66,
+      "def": 60.5
+    },
+    "armLength": {
+      "min": 50.5,
+      "max": 60.5,
+      "def": 55.5
+    },
+    "legLength": {
+      "min": 76,
+      "max": 90,
+      "def": 83
+    },
+    "posture": {
+      "min": -3,
+      "max": 9,
+      "def": 3
+    },
+    "shoulderSlope": {
+      "min": 14,
+      "max": 24,
+      "def": 19
+    }
+  },
+  "measured_on_mesh": {
+    "neck": 35.5,
+    "chest": 102.8,
+    "bust": 99.7,
+    "underbust": 80.3,
+    "waist": 77.5,
+    "hip": 105.0,
+    "thigh": 61.1,
+    "calf": 35.7,
+    "ankle": 21.2,
+    "upperArm": 29.5,
+    "forearm": 25.8,
+    "wrist": 15.3,
+    "height": 163.0,
+    "inseam": 74.0
+  }
+}

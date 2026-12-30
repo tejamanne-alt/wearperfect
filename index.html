@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WearPerfect fitting room</title>
+<meta name="claude:search" content="A clean 3D virtual fitting room: pick a body, tap clothes and accessories to try them on, and a card says in plain words whether they fit, with a size picker and measuring view. Light and dark themes. A try-on and size advice prototype.">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script>try { if (localStorage.getItem('wearperfect.theme') === 'dark') document.documentElement.dataset.skin = 'dark'; } catch (e) {}</script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#studio"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 9V8c1.100-.4 1.900-1.200 1.900-2.300a2 2 0 0 0-3.900-.6"/><path d="M12 9 4 15.200c-1 .8-.5 2.300.8 2.300h14.400c1.300 0 1.800-1.500.8-2.300z"/></svg></span><b>WearPerfect</b></a>
+  <nav aria-label="Sections">
+    <a href="#studio" data-view="studio">Try on</a>
+    <a href="#saved" data-view="saved">My looks</a>
+  </nav>
+  <div class="bar-tools">
+    <a class="staff" href="#assets" data-view="assets">For shop staff</a>
+    <button type="button" id="theme" class="icon" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M19.100 4.900l-1.800 1.800M6.700 17.300l-1.800 1.800"/></svg></button>
+  </div>
+</header>
+<div id="frame">
+  <h1 class="sr">WearPerfect fitting room</h1>
+  <main id="main">
+    <div id="tabbar"></div>
+    <section id="panel" aria-label="Choose"></section>
+
+    <div id="middle">
+    <section id="viewer" aria-label="Your picture">
+      <div id="stage">
+        <canvas id="view" aria-label="3D figure. Drag to turn it."></canvas>
+        <div id="markers"></div>
+        <div id="stageNames"></div>
+        <div id="answerbar"><div class="fitcard"><div id="verdict" role="status"></div><button type="button" id="bestSize" class="primary" hidden><span class="long">Give me the best size</span><span class="short">Best size</span></button></div></div>
+        <button type="button" id="quickSave" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S3 14.500 3 8.500C3 5.500 5 4 7.500 4c2 0 3.500 1 4.500 3 1-2 2.500-3 4.500-3C19 4 21 5.500 21 8.500 21 14.500 12 20 12 20z"/></svg><span>Save</span></button>
+        <div id="legend" hidden></div>
+        <div class="tools" role="toolbar" aria-label="Picture buttons">
+          <button type="button" data-tool="turn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8a9 9 0 1 0 1 6"/><path d="M21 3v6h-6"/></svg><span>Turn</span></button>
+          <button type="button" data-tool="in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></svg><span>Bigger</span></button>
+          <button type="button" data-tool="out"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6"/></svg><span>Smaller</span></button>
+          <button type="button" data-tool="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.700"/><path d="M3 3v5h5"/></svg><span>Front</span></button>
+          <button type="button" data-tool="shot" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/></svg><span>Photo</span></button>
+        </div>
+        <div id="fitViews" role="group" aria-label="What to show on the picture"></div>
+        <p id="nogl" hidden>The 3D picture could not start on this device. You can still pick clothes and see if they fit.</p>
+      </div>
+    </section>
+    <section id="fitmore" aria-label="How it fits"></section>
+    </div>
+
+    <aside id="wearing" aria-label="What you are wearing"></aside>
+  </main>
+
+  <footer><b>WearPerfect prototype</b><span>The figures are made by computer. Fit results are estimates and have not been tested on real clothes.</span><a href="#assets" data-view="assets">For shop staff</a></footer>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="js/body.js"></script>
+<script src="js/fit.js"></script>
+<script src="js/extras.js"></script>
+<script src="js/glbcheck.js"></script>
+<script src="js/figure.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
