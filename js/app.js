@@ -314,7 +314,8 @@
 
   /* The garments as they sit on one figure. `real` holds the person's own measurements. */
   function dress(s, real, pres, sizes) {
-    let parts = [], under = null;
+    let parts = [], under = null; const covers = [];
+    const above = ['top', 'full'].map(slot => state.worn[slot]).find(Boolean);
     ['bottom', 'top', 'full'].map(slot => state.worn[slot]).filter(Boolean).forEach((w, i) => {
       const g = WP.garment(w.id), size = sizes && sizes[w.id] || w.size;
       let paint = null;
@@ -322,10 +323,11 @@
         const zones = WP.evaluate(g, size, real, pres, state.pref).zones;
         paint = zone => { const z = zones.find(x => x.zone === zone) || zones[0]; return TONE[z.state]; };
       }
-      const made = WP.buildGarment(g, size, s, pres, { strain: true, layer: i, under, real, paint });
+      const made = WP.buildGarment(g, size, s, pres, { strain: true, layer: i, under, real, paint, covered: above && w !== above ? WP.hemOf(WP.garment(above.id), sizes && sizes[above.id] || above.size, s, real, pres) : 0 });
+      if (made.covers) covers.push(made.covers);
       under = made.girthAt || under; parts = parts.concat(made);
     });
-    return parts;
+    return Object.assign(parts, { covers });
   }
   /* The two figures of the comparison view, or null when there is only one figure. */
   function pairing() {
@@ -387,9 +389,13 @@
     $('bestSize').hidden = busy || state.view !== 'studio' || !offSize();
   }
 
-  let pending = false;
-  function update3d() {
-    if (!stage || pending) return;
+  let pending = false, moving = false, still = null, settle = 0;
+  /* `sliding` is true for each step of a slider. */
+  function update3d(sliding) {
+    if (!stage) return;
+    moving = sliding === true;
+    clearTimeout(settle);
+    if (pending) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
@@ -411,15 +417,26 @@
       if (two) {
         const figure = x => {
           const shp = x.template ? WP.onFigure(x.template, x.template.defaults) : s, real = x.template ? x.template.defaults : state.meas;
-          return { body: WP.buildBody(shp, pres, look).parts, clothes: dressed ? dress(shp, real, pres, x.size ? { [state.sel]: x.size } : null).concat(addOns(shp)) : [], height: shp.height };
+          const worn = dressed ? dress(shp, real, pres, x.size ? { [state.sel]: x.size } : null) : [];
+          return { body: WP.tucked(WP.buildBody(shp, pres, look).parts, worn.covers), clothes: worn.concat(addOns(shp)), height: shp.height };
         };
         const a = figure(two[0]), b = figure(two[1]);
         stage.setBody(a.body); stage.setGarments(a.clothes); stage.setCompare(b.body, b.clothes);
         stage.view.spread = 52; stage.view.height = Math.max(a.height, b.height);
         two.forEach(x => names.append(h('span', {}, x.name)));
       } else {
-        stage.setBody(WP.buildBody(s, pres, look).parts);
-        stage.setGarments(dressed ? dress(s, state.meas, pres).concat(addOns(s)) : []);
+        const body = WP.buildBody(s, pres, look).parts, same = JSON.stringify([t.code, pres, state.worn, state.fit, state.pref]);
+        let worn = [];
+        if (moving && dressed && still && still.same === same) {
+          stage.setBody(still.go.body(body)); worn = still.go.clothes(body);
+          settle = setTimeout(update3d, 200);
+        } else {
+          worn = dressed ? dress(s, state.meas, pres) : [];
+          const shown = WP.tucked(body, worn.covers), go = worn.length ? WP.follower(body, worn, shown) : null;
+          still = go && { same, go };
+          stage.setBody(shown);
+        }
+        stage.setGarments(dressed ? worn.concat(addOns(s)) : []);
         stage.setCompare(null);
         stage.view.spread = 0; stage.view.height = s.height;
       }
@@ -475,7 +492,7 @@
     if (!stage) return gicon(item);
     const p = extra ? 'male' : state.presentation, key = state.theme + p + id;
     if (!thumbs[key]) {
-      const m = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02').defaults;
+      const t = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = extra ? t.defaults : WP.onFigure(t, t.defaults);
       const parts = extra ? WP.buildAccessory(id, m, p, null, true) : WP.buildGarment(item, 'M', m, p, { strain: false });
       thumbs[key] = stage.itemShot(parts, extra ? SHOT[id][0] : 0, extra ? SHOT[id][1] : 0);
     }
@@ -492,16 +509,16 @@
     const box = h('div', { class: 'meter' }, h('div', { class: 'top2' }, h('span', {}, m.label + (m.estimateOnly ? ' (estimate input)' : '')), h('span', { class: 'row' }, num, h('small', {}, m.unit))), range,
       r ? h('small', {}, 'Supports ' + cm(r.min) + ' to ' + cm(r.max)) : null);
     let before = false;
-    const apply = v => {
+    const apply = (v, sliding) => {
       if (!isFinite(v)) return;
       v = Math.max(m.min, Math.min(m.max, v));
       if (!before) { remember(); before = true; }
       state.meas = WP.applyChange(state.meas, key, v);
       state.mine = true;
       state.focus = key;
-      refresh(); update3d();
+      refresh(); update3d(sliding);
     };
-    range.addEventListener('input', () => apply(parseFloat(range.value)));
+    range.addEventListener('input', () => apply(parseFloat(range.value), true));
     num.addEventListener('change', () => { apply(parseFloat(num.value)); before = false; });
     range.addEventListener('change', () => { before = false; });
     [range, num].forEach(el => el.addEventListener('focus', () => { state.focus = key; update3d(); }));

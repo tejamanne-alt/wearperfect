@@ -108,6 +108,8 @@
     return stops[stops.length - 1][1];
   }
 
+  WP.interp = interp;
+
   /* One garment ring: at least skin + clearance, else its own size. If it cannot
      stretch far enough, the shortfall shows as an open gap at the front. */
   /* `extra` is how much larger the person really is than the mesh can show here. */
@@ -123,7 +125,7 @@
     const strain = clamp((real - size) / size / Math.max(stretch, 0.02), 0, 1);
     /* On a real figure, the closest the cloth may come to the body (or to what is worn under it). */
     const floor = bodyRing.rad ? fitRing(bodyRing, Math.max(skinC + Math.min(clearance, 0.55) * TAU, under ? under + 2.4 : 0)).rad : null;
-    return { ring, gap, strain, floor };
+    return { ring, gap, strain, floor, most: size * (1 + stretch) };   /* `most`: all the cloth there is */
   }
   /* Fabric bridges the small ups and downs of a real body instead of copying each one. */
   function drape(list, passes) {
@@ -158,29 +160,27 @@
     for (let i = 0; i <= steps; i++) {
       const t = lerp(from, to, i / steps);
       const skin = f.armAt(Math.min(1, t)), size = girthAt(t);
-      /* the shoulder of a real figure is wider than the arm and does not count as strain */
-      const arm = f.armRing ? f.armAt(Math.max(0.34, Math.min(1, t))) : skin;
-      /* on a real shoulder the sleeve stays outside the cover, so the two never cut through each other */
-      /* the open top of a sleeve is tucked against the shoulder, so its dark inside never shows */
-      const C = f.figure && i === 0 ? skin + 0.6 : Math.max(size, skin + (f.figure && t < 0.3 ? 4.6 : 2.2)), r = C / TAU;
+      const C = Math.max(size, skin + 2.2), r = C / TAU;
       const s = t * f.L, ring = [];
       for (let j = 0; j < seg; j++) {
         const th = TAU * j / seg, cu = Math.cos(th) * r, cv = Math.sin(th) * r;
         ring.push([0, 1, 2].map(k => ax.origin[k] + ax.dir[k] * s + ax.u[k] * cu + ax.v[k] * cv));
       }
-      rings.push(f.armRing ? f.armRing(side, t, C, seg) : ring);
-      const strain = clamp((arm + (extra || 0) - size) / size / Math.max(stretch, 0.02), 0, 1);
+      rings.push(ring);
+      const strain = clamp((skin + (extra || 0) - size) / size / Math.max(stretch, 0.02), 0, 1);
       for (let j = 0; j < seg; j++) colors.push(strainMap ? WP.mix(color, hot || HOT, strain * 0.92) : color);
-    }
-    /* cloth hangs straight over the small ripples of an arm */
-    if (f.armRing) for (let pass = 0; pass < 4; pass++) {
-      const was = rings.map(r => r.map(q => q.slice()));
-      for (let i = 1; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) for (let k = 0; k < 3; k++) rings[i][j][k] = (was[i - 1][j][k] + 2 * was[i][j][k] + was[i + 1][j][k]) / 4;
     }
     const part = loft(name, rings, { flip: side > 0 });
     part.colors = colors; part.doubleSide = true;
     return part;
   }
+
+  const hemAt = (g, gm, f) => g.slot === 'full' ? Math.max(f.I * 0.45, f.y.shoulder - gm.length) : Math.max(f.I * 0.6, f.y.neck - gm.length);
+  /* How low trousers can be left out under a top: nothing shows above this. 0 when the top stands open. */
+  WP.hemOf = function (g, size, shape, real, presentation) {
+    const gm = g.sizes[presentation][size], f = WP.frame(shape, presentation);
+    return WP.evaluate(g, size, real, presentation).fits ? Math.min(f.y.waist, hemAt(g, gm, f) + 13) : 0;
+  };
 
   /* Returns mesh parts for one garment at one size. `layer` adds clearance for outer pieces. */
   WP.buildGarment = function (g, size, shape, presentation, opts) {
@@ -196,7 +196,7 @@
     if (g.slot === 'top' || g.slot === 'full') {
       const chestY = f.y.chest, waistY = f.y.waist, hipY = f.y.hip;
       const full = g.slot === 'full';
-      const hemY = full ? Math.max(f.I * 0.45, f.y.shoulder - gm.length) : Math.max(f.I * 0.6, f.y.neck - gm.length);
+      const hemY = hemAt(g, gm, f);
       const stops = [[Math.min(hemY, hipY - 1), full ? gm.hem : gm.hip], [hipY, gm.hip], [waistY, gm.waist], [chestY, gm.chest], [f.y.highChest, gm.chest * 0.985]];
       const list = [];
       const top = f.y.shoulder, rows = 40;
@@ -216,6 +216,9 @@
           c.gap *= 1 - t; c.strain *= 1 - t;
           if (f.figure) c.gap = c.strain = 0;
           list.push(c);
+        } else if (f.figure && y < f.I + 1) {
+          /* a long top hangs past the seat, round both legs */
+          list.push(cloth(f.skirtRing(y), interp(stops, y), g.stretch, clear + 0.4, under(f.I + 1), extra(y), 0));
         } else {
           list.push(cloth(f.at(Math.max(y, f.I)), interp(stops, y), g.stretch, clear, under(y), extra(y), own(y)));
         }
@@ -226,6 +229,7 @@
         list.push({ ring: fitRing(body, perimeter(ringPoints(body, SEG)) + clear * TAU), gap: 0, strain: 0 });
       });
       if (f.figure) drape(list, 7);
+      if (f.figure) return WP.cutTop(g, f, list, { clear, chart: gm, paint: opts.paint, spare: gm.hip - shape.hip });
       /* Fit map: each band of the garment takes the colour of the zone it covers. */
       if (opts.paint) list.forEach(c => { c.paint = opts.paint(c.ring.y < (hipY + waistY) / 2 ? 'hip' : c.ring.y < (waistY + chestY) / 2 ? 'waist' : 'chest'); });
       parts.push(shell(g.id + '_body', list, color, map, opts.hot));
@@ -236,15 +240,6 @@
         [-1, 1].forEach(side => parts.push(sleeveTube(g.id + '_sleeve' + side, f, side, -0.04, end,
           t => long ? interp([[0.12, gm.bicep], [0.28, gm.bicep], [0.6, gm.bicep * 0.82], [1, gm.bicep * 0.6]], t) : gm.bicep,
           opts.paint ? opts.paint('bicep') : color, map && !opts.paint, g.stretch, over('upperArm'), opts.hot)));
-        /* The round of a real shoulder stands proud of both the body and the sleeve: cover it. */
-        if (f.shoulderCover) [-1, 1].forEach(side => {
-          /* just under the sleeve and trunk, so it only shows where skin otherwise would */
-          const cover = f.shoulderCover(side, 0.2);
-          cover.name = g.id + '_shoulder' + side;
-          cover.colors = Array(cover.pos.length / 3).fill(opts.paint ? opts.paint('bicep') : color);
-          cover.doubleSide = true;
-          parts.push(cover);
-        });
       }
     } else {
       /* Trousers: waistband and seat, then two legs cut to the chart's inseam. */
@@ -262,22 +257,19 @@
       parts.girthAt = y => y >= seat[0][0] && y <= seat[seat.length - 1][0] ? interp(seat, y) : 0;
       /* over a real foot the leg ends where a shoe begins */
       const hemY = Math.max(f.figure ? f.H * 0.047 : 5, f.I - gm.inseam);
+      if (f.figure) return Object.assign(WP.cutJeans(g, f, list, { clear, chart: gm, paint: opts.paint, hemY, covered: opts.covered }), { girthAt: parts.girthAt });
       const girth = [[5, gm.hem], [f.I * 0.6, gm.knee], [f.I - 3, gm.thigh], [f.y.hip, gm.thigh * 1.04]];
       [-1, 1].forEach(side => {
         const rings = [], colors = [];
         for (let i = 0; i <= 34; i++) {
-          /* on a real figure the legs stop where the seat takes over, so they cannot show through a top */
-          const y = lerp(hemY, f.figure ? f.I + 0.6 : f.I + 0.07 * f.T, i / 34), l = f.legAt(y), size_ = interp(girth, y);
+          const y = lerp(hemY, f.I + 0.07 * f.T, i / 34), l = f.legAt(y), size_ = interp(girth, y);
           let C = Math.max(size_, l.C + clear * TAU);
           if (gm.inseam > f.I - 5 && y < 18) C += Math.sin(y * 1.9) * 1.6;
           const r = C / TAU, ring = [];
           for (let j = 0; j < 32; j++) { const th = TAU * j / 32; ring.push([side * l.x + r * Math.cos(th), y, l.cz + r * Math.sin(th)]); }
-          rings.push(f.legRing ? f.legRing(side, y, C, 32) : ring);
+          rings.push(ring);
           /* a real thigh widens towards the hip, so colour it by the tape measurement the advice uses */
-          let strain = y > f.I + 1 ? 0 : clamp((l.C + (y > f.I * 0.75 ? over('thigh') : over('calf')) - size_) / size_ / g.stretch, 0, 1);
-          /* A real leg is not a cone: colour it by the one tape measurement the advice uses, the thigh,
-             fading out towards the knee, so that it never shows as a stripe. */
-          if (f.figure) strain = clamp((shape.thigh + over('thigh') - gm.thigh) / gm.thigh / g.stretch, 0, 1) * clamp((y - f.I * 0.62) / (f.I * 0.2), 0, 1);
+          const strain = y > f.I + 1 ? 0 : clamp((l.C + (y > f.I * 0.75 ? over('thigh') : over('calf')) - size_) / size_ / g.stretch, 0, 1);
           for (let j = 0; j < 32; j++) colors.push(opts.paint ? opts.paint('thigh') : map ? WP.mix(color, opts.hot || HOT, strain * 0.92) : color);
         }
         const part = loft('jeans_leg' + side, rings, {});

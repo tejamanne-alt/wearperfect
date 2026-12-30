@@ -24,6 +24,8 @@ The automated checks do not judge how the figure looks.
 | `js/body.js` | Body types (`ROWS`), measurement ranges, proportion rules, code-drawn mannequins |
 | `js/figure.js` | Reshapes the two real figures to any body type or slider value |
 | `js/fit.js` | Garment size charts and fit verdicts |
+| `js/tailor.js` | Cuts the clothes for the real figures: shape, collars, cuffs, bands, buttons |
+| `js/fabric.js` | Draws the cloth: weave, folds, seams, pockets |
 | `js/scene.js` | three.js stage, garments on the figure, measuring tape |
 | `js/app.js` | Screen, state and saved looks |
 | `js/extras.js`, `js/glbcheck.js` | Accessories; GLB asset checker |
@@ -37,6 +39,14 @@ There are only two meshes. Every body type and every Fine settings slider is mad
 displacement is smoothed. Medium (`HUM_M_02`, `HUM_F_02`) at default values is the untouched mesh.
 `CALIBRATION` in that file corrects each girth for the pull of its neighbours.
 
+## How the clothes work
+On the real figures a garment is the figure's own skin, moved out to the size on the chart, smoothed,
+and cut along drawn lines (`js/tailor.js`). Below the chest or the thigh it is a hanging tube. Skin
+well inside the clothes is not drawn (`WP.tucked`), so it cannot show through. If a garment is too
+small, the front stands open by the centimetres that are missing. The code-drawn mannequins still use
+the simple shapes in `js/fit.js`.
+
+## Rebuilding the figures
 To rebuild `models/` from `assets/` (the output is identical to what is committed):
 
     python3 -I tools/make_web_figures.py male assets/humanoids/male/model_lod1.glb \
@@ -77,8 +87,8 @@ Photo works everywhere: phones open the share sheet (Save Image), computers down
 
 ## Known issues
 - Dark shapes show through the translucent head in the "Tight spots" view.
-- Dress armholes are a little rough.
-- A slider step takes about 29 ms to reshape the figure.
+- After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
+  moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step.
 
 ## Not done
 See "Not done" in `README.md`.

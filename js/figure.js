@@ -512,31 +512,6 @@
     }
 
     const sw = shape.shoulder;
-    /* The skin of one shoulder, lifted a little: whatever the sleeve and the trunk leave bare. */
-    let smooth = null;
-    function shoulderCover(side, lift_) {
-      smooth = smooth || normals(d, p);
-      const own = side > 0 ? 1 : 2, S_ = [S[0] * side, S[1], S[2]], d1 = unit(sub(E, S)), dir = [d1[0] * side, d1[1], d1[2]];
-      const pos = [], idx = [], seen = new Map();
-      const vertex = i => {
-        const w = d.weld[i];
-        if (!seen.has(w)) {
-          seen.set(w, pos.length / 3);
-          for (let k = 0; k < 3; k++) pos.push(p[i * 3 + k] + smooth[i * 3 + k] * lift_);
-        }
-        return seen.get(w);
-      };
-      for (let t = 0; t < d.index.length; t += 3) {
-        const c = [0, 0, 0];
-        for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) c[k] += p[d.index[t + e] * 3 + k] / 3;
-        if (c[0] * side <= 0) continue;
-        const part = d.part[d.index[t]], along_ = dot(sub(c, S_), dir) / (upper + fore);
-        const onArm = part === own && along_ < 0.12;
-        const onTrunk = !part && Math.abs(c[0]) > sw / 2 - 4.5 && c[1] > lerp(armpit, shoulderY, 0.45) && size(sub(c, S_)) < 11;
-        if (onArm || onTrunk) idx.push(vertex(d.index[t]), vertex(d.index[t + 1]), vertex(d.index[t + 2]));
-      }
-      return { pos, idx };
-    }
     /* The line of a tape from shoulder to shoulder: up each slope and round the back of the neck. */
     function shoulderLine(lift_) {
       const near = [0, 1, 2].map(k => d.tris[k].filter(t => p[d.index[t] * 3 + 1] > armpit - 2 && p[d.index[t] * 3 + 1] < neckline + 6));
@@ -560,7 +535,8 @@
       return slope(1).concat(round, slope(-1).reverse());
     }
     return {
-      shoulderCover, shoulderLine,
+      shoulderLine,
+      bones: s.arm, armpit, armpitX: s.armpitX, legCentre: (side, yy) => { const r = legSlice(side, yy); return [r.cx, r.cz]; },
       figure: d.code, neckThin: mapY(lm.neck), neckC, hipThick: mapY(lm.hip), m: shape, female, H, I, T, L: shape.armLength, sw, y, torso, at, head,
       neckR, upR: shape.upperArm / TAU,
       cz: yy => at(yy).cz, skirtRing: at, neckRing: at,

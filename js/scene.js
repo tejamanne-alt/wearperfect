@@ -83,14 +83,18 @@
     function toMesh(part, mat) {
       if (part.figure) return figureMesh(part);
       const g = new THREE.BufferGeometry();
+      if (part.fabric) mat = WP.fabric(THREE, part.fabric, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
       g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
       const col = new Float32Array(part.colors.length * 3), c = new THREE.Color(), cache = {};
       part.colors.forEach((hex, i) => {
-        const v = cache[hex] || (c.set(hex), cache[hex] = [c.r, c.g, c.b]);
-        col[i * 3] = v[0]; col[i * 3 + 1] = v[1]; col[i * 3 + 2] = v[2];
+        const v = cache[hex] || (c.set(mat.map ? '#ffffff' : hex), cache[hex] = [c.r, c.g, c.b]);   /* a drawn fabric brings its own colour */
+        const k = part.shade ? part.shade[i] : 1;
+        col[i * 3] = v[0] * k; col[i * 3 + 1] = v[1] * k; col[i * 3 + 2] = v[2] * k;
       });
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setIndex(part.idx); g.computeVertexNormals();
+      g.setIndex(part.idx);
+      if (part.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
+      if (part.nor) g.setAttribute('normal', new THREE.Float32BufferAttribute(part.nor, 3)); else g.computeVertexNormals();
       return new THREE.Mesh(g, mat);
     }
     function clear(group) {
@@ -352,7 +356,7 @@
           }
           const geo = m.geometry.clone(), col = geo.getAttribute('color'), c = new THREE.Color();
           for (let i = 0; i < col.count; i++) { c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).convertSRGBToLinear(); col.setXYZ(i, c.r, c.g, c.b); }
-          const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+          const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: m.material.map, normalMap: m.material.normalMap, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
           temp.push(geo, mat); out.add(new THREE.Mesh(geo, mat));
         }));
         out.scale.setScalar(0.01); out.updateMatrixWorld(true);
