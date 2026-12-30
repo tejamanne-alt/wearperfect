@@ -678,6 +678,7 @@
   }
   function clothesStep() {
     return [h('div', { class: 'listhead' }, h('h2', {}, 'Clothes'), h('span', { class: 'mute' }, '★ best size')),
+      h('p', { class: 'mute samples' }, 'These sizes are samples, not from a real shop.'),
       h('div', { class: 'cards items' }, wearable().map(itemTile)),
       h('div', { class: 'listhead' }, h('h2', {}, 'Extras')),
       h('div', { class: 'cards items' }, WP.ACCESSORIES.map(itemTile))];

@@ -74,6 +74,7 @@ async def walk(b):
     check('extras are drawn on the figure', await pg.evaluate(picture) != plain)
     check('tile says it is on', await pg.get_attribute('[data-item=cap]', 'aria-pressed') == 'true' and 'Wearing' in await T('[data-tile=cap]'))
     check('sizes and fit are inside each clothing tile', await pg.eval_on_selector_all('.tile[data-tile=tee], .tile[data-tile=jeans]', 'x => x.every(t => t.querySelectorAll(".sizes [data-size]").length > 1 && !!t.querySelector(".badge"))'))
+    check('the app says that its sizes are samples', 'samples' in await pg.inner_text('.samples'))
     check('no size buttons left in the wearing list', await count('#wearing [data-size]') == 0)
     check('every item picture box is the same size', len(set(await pg.eval_on_selector_all('.tile .pic', 'x => x.map(e => Math.round(e.offsetWidth) + "x" + Math.round(e.offsetHeight))'))) == 1)
     check('focus stays on the tapped card', await pg.evaluate('document.activeElement.dataset.item') == 'watch')

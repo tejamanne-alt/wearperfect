@@ -1,0 +1,11 @@
+# only what the app loads goes online
+assets
+blender
+supabase
+tests
+tools
+node_modules
+*.md
+package.json
+package-lock.json
+requirements.txt

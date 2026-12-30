@@ -61,7 +61,9 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 ## Not done
 - Retopology and weight-paint review. Separate sculpted models for each body type.
 - The figures and their clothes have not been tried on a real iPhone.
-- Cloth simulation and collision. Garments and size charts are generic samples.
+- Cloth simulation and collision.
+- Real size charts. The ones in `js/fit.js` are generic samples, and the app says so. Replace them with a
+  shop's chart of the clothes themselves (measured flat, not body sizes).
 - In the app: other languages (the words are English only), LOD switching, mesh and texture compression, device detection.
 - Garment morph targets. Drive them from size and stretch, never from the body's morph weights,
   or garments would grow to fit, which breaks the "never auto-enlarge" requirement.

@@ -90,5 +90,9 @@ Photo works everywhere: phones open the share sheet (Save Image), computers down
 - After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
   moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step.
 
+## Online
+The app is a Vercel project linked to this repository: a push to `main` updates the site. `.vercelignore`
+keeps everything the app does not load off it. There is no build step.
+
 ## Not done
 See "Not done" in `README.md`.
