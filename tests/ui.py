@@ -409,7 +409,133 @@ async def web(b):
     check('web: no page errors', not errs, str(errs[:5]))
     await c.close()
 
-PARTS = {'walk': walk, 'staff': staff, 'yours': yours, 'web': web}
+async def own(b):
+    """Adding clothes from their own sizes and cloth, one item or a whole chart."""
+    errors = []
+    pg = await open_page(b, 1440, 1000, errors, claude=False)
+    T = lambda s: pg.inner_text(s)
+    async def wait(ms=500): await pg.wait_for_timeout(ms)
+    async def click(s, ms=500): await pg.click(s); await wait(ms)
+    count = lambda s: pg.locator(s).count()
+    picture = "document.querySelector('#view').toDataURL()"
+    stored = lambda: pg.evaluate("JSON.parse(localStorage.getItem('wearperfect.own') || '[]')")
+    async def worn(): return await pg.eval_on_selector_all('#wearing [data-worn]', 'x => x.map(e => e.dataset.worn.replace(/^own_.*/, "own"))')
+    async def add(kind, cloth, sizes, **more):
+        await click('#addOwn', 300); await click(f'[data-kind={kind}]', 200); await pg.select_option('#clothPick', cloth)
+        if not await pg.evaluate("document.querySelector('#moreSizes').open"): await click('#moreSizes summary', 200)
+        for k, v in sizes.items(): await pg.fill('#c-' + k, str(v))
+        for k, v in more.items(): await pg.fill('#c-' + k, v)
+        await click('#addSave', 1300)
+
+    await click('[data-step="2"]', 900)
+    check('own clothes can be added from the Clothes tab', await count('#addOwn') == 1 and await count('.tile [data-change]') == 0)
+    await click('#addOwn')
+    check('the form offers every kind and every cloth', await count('[data-kind]') == 12 and await count('#clothPick option') == 14, f"{await count('[data-kind]')} {await count('#clothPick option')}")
+    check('the cloth is told in plain words', 'tretch' in await T('#clothWords'), await T('#clothWords'))
+    await click('#addSave')
+    check('the first size is asked for', 'First type the chest' in await T('#toast'), await T('#toast'))
+    # a skirt, measured flat in centimetres
+    await click('[data-kind=skirt]'); await click('#addForm .seg [data-v=cm]')
+    check('the boxes and the drawing follow the kind', await count('#c-waist') == 1 and await count('#c-chest') == 0 and await count('.sketch [data-line=waist].on') == 1)
+    await pg.fill('#c-waist', '43'); await pg.fill('#c-length', '62'); await click('#moreSizes summary'); await pg.fill('#c-hip', '56'); await pg.fill('#c-hem', '80')
+    await pg.select_option('#clothPick', 'silk'); await pg.fill('#c-name', 'Party skirt'); await click('[data-look="dye#8c3b5e"]')
+    check('choosing a colour keeps what was typed', await pg.input_value('#c-waist') == '43' and await pg.input_value('#c-name') == 'Party skirt')
+    await pg.screenshot(path=str(OUT / 'own-form.png'))
+    await click('#addSave', 1300)
+    s = (await stored())[0]
+    check('it is put on in place of the jeans', await worn() == ['tee', 'own', 'shoes'] and 'Party skirt' in await T('#wearing'), str(await worn()))
+    check('flat sizes are doubled, and lengths are not', s['sizes'] == [{'size': 'One size', 'waist': 86, 'length': 62, 'hip': 112, 'hem': 160}] and s['cloth'] == 'silk', str(s))
+    check('a single item has no size buttons', await count('.tile[data-tile^=own_] [data-size]') == 0 and 'Silk' in await T('.tile[data-tile^=own_]'), await T('.tile[data-tile^=own_]'))
+    await pg.screenshot(path=str(OUT / 'own-skirt.png'))
+    # the same skirt in leather hangs in another way
+    silk = await pg.evaluate(picture)
+    await click('.tile[data-tile^=own_] [data-change]')
+    check('changing it opens the form as it was', await pg.input_value('#c-waist') == '43' and await pg.input_value('#c-hem') == '80' and await pg.input_value('#clothPick') == 'silk')
+    await pg.select_option('#clothPick', 'leather'); await click('#addSave', 1300)
+    check('another cloth gives another picture of the same sizes', await pg.evaluate(picture) != silk and len(await stored()) == 1 and (await stored())[0]['id'] == s['id'])
+    # stretch decides whether a small top goes on
+    said = {}
+    for cloth in ['cotton', 'sport']:
+        await add('longtee', cloth, dict(chest=47, length=70, waist=43, hip=50))
+        said[cloth] = await T('.tile.on[data-tile^=own_]:has-text("Long-sleeve top")')
+    check('stretch decides whether a small size goes on', 'Too small' in said['cotton'] and 'Too small' not in said['sport'], str(said))
+    # an item that covers everything above and below, and a coat over it
+    await add('dress', 'viscose', dict(chest=53, waist=48, length=118, hip=58, hem=90))
+    check('a dress takes the place of top and skirt', await worn() == ['own', 'shoes'], str(await worn()))
+    await add('jacket', 'wool', dict(chest=61, length=95, waist=60, hip=62), label='L')
+    check('a coat goes over it', await worn() == ['own', 'own', 'shoes'] and 'size L' in await T('.tile.on:has-text("Jacket or coat")'), str(await worn()))
+    await pg.screenshot(path=str(OUT / 'own-coat.png'))
+    await click('#fitViews [data-fit=fitmap]', 700)
+    key = await T('#legend')
+    for v in ['tape', 'dressed']: await click(f'#fitViews [data-fit={v}]', 700)
+    check('places without a size are named in the colour key', 'Not checked' in key, key)
+    # numbers that cannot be right
+    await click('#addOwn'); await pg.fill('#c-chest', '104'); await pg.fill('#c-length', '70'); await click('#addSave')
+    check('a number that was measured all round is noticed', 'too big' in await T('#toast') and 'all the way round' in await T('#toast'), await T('#toast'))
+    await click('#toast button')
+    check('one tap reads it the other way', await pg.input_value('#c-chest') == '104' and await pg.get_attribute('#addForm .seg [data-v=round]', 'aria-pressed') == 'true')
+    await click('#addForm .seg [data-v=in]')
+    check('the boxes turn into inches', await pg.input_value('#c-chest') == '40.94', await pg.input_value('#c-chest'))
+    await click('#addBack')
+    check('going back adds nothing', len(await stored()) == 5 and await count('#addOwn') == 1, str(len(await stored())))
+    check('no errors while adding clothes', not errors, str(errors[:3]))
+    await pg.close()
+
+async def charts(b):
+    """Adding a whole size chart, and keeping own clothes from one visit to the next."""
+    errors = []
+    pg = await open_page(b, 1440, 1000, errors, claude=False)
+    T = lambda s: pg.inner_text(s)
+    async def wait(ms=500): await pg.wait_for_timeout(ms)
+    async def click(s, ms=500): await pg.click(s); await wait(ms)
+    count = lambda s: pg.locator(s).count()
+    picture = "document.querySelector('#view').toDataURL()"
+    stored = lambda: pg.evaluate("JSON.parse(localStorage.getItem('wearperfect.own') || '[]')")
+    async def worn(): return await pg.eval_on_selector_all('#wearing [data-worn]', 'x => x.map(e => e.dataset.worn.replace(/^own_.*/, "own"))')
+    await click('[data-step="2"]', 900)
+    await click('#addOwn'); await click('[data-kind=jacket]'); await click('#addForm .seg [data-v=cm]'); await pg.fill('#c-chest', '62'); await pg.fill('#c-length', '72'); await click('#addSave', 1300)
+    # a whole chart, pasted as a shop shows it
+    await click('#addOwn'); await click('[data-kind=jeans]'); await click('#addForm .seg [data-v=many]')
+    chart = 'Size\tWaist\tHip\tThigh\tInseam\nS\t33"\t40\t24\t31\nM\t35"\t42 1/2\t25.5\t31.5\nL\t37"\t45\t27\t32'
+    await pg.evaluate("""text => { const a = document.querySelector('#chartText'); a.focus(); a.value = text; a.dispatchEvent(new Event('input')); a.dispatchEvent(new Event('paste')); }""", chart); await wait(500)
+    check('a pasted chart is read back in a table', await pg.eval_on_selector_all('#chartSeen tbody tr', 'x => x.map(r => [...r.children].map(c => c.textContent).join(" "))') == ['S 33 40 24 31', 'M 35 42.5 25.5 31.5', 'L 37 45 27 32'], await T('#chartSeen'))
+    check('inches and all-round sizes are recognised', await pg.get_attribute('#addForm .seg [data-v=in]', 'aria-pressed') == 'true' and await pg.get_attribute('#addForm .seg [data-v=round]', 'aria-pressed') == 'true')
+    await pg.screenshot(path=str(OUT / 'own-chart.png'))
+    await click('#addSave', 1300)
+    jeans = (await stored())[-1] if (await stored())[-1]['kind'] == 'jeans' else (await stored())[0]
+    check('the chart gives a size to choose, the best one first', len(jeans['sizes']) == 3 and abs(jeans['sizes'][1]['hip'] - 107.95) < 0.01 and await count('.tile.on[data-tile^=own_] [data-size]') == 3 and await count('.tile.on[data-tile^=own_] [data-size][aria-pressed=true].best') == 1, str(jeans))
+    # a chart of the people the sizes are for
+    await click('#addOwn'); await click('[data-kind=shirt]'); await click('#addForm .seg [data-v=many]'); await click('#addForm .seg [data-v=cm]'); await click('#addForm .seg [data-v=body]')
+    await pg.fill('#chartText', 'Size S M L XL\nChest 88-95 96-101 102-107 108-114\nWaist 76-81 82-87 88-94 95-101'); await wait(300)
+    check('a chart with the sizes across is read too', await count('#chartSeen tbody tr') == 4 and 'M 98.5 84.5' in ' '.join((await T('#chartSeen')).split()), await T('#chartSeen'))
+    await click('#addSave', 1300)
+    mine = await T('.tile.on:has-text("Shirt or blouse")')
+    check('a chart of people leaves room in the clothes', 'Fits' in mine or 'fits' in mine, mine)
+    # taking it off the list
+    n = len(await stored())
+    await click('.tile.on:has-text("Shirt or blouse") [data-change]'); await click('#addDelete', 900)
+    check('it can be deleted', len(await stored()) == n - 1 and 'Deleted' in await T('#toast') and await count('.tile:has-text("Shirt or blouse")[data-tile^=own_]') == 0)
+    await click('#toast button', 900)
+    check('and put back', len(await stored()) == n and await count('.tile.on:has-text("Shirt or blouse")[data-tile^=own_]') == 1)
+    # a saved look keeps the garment, even when it is deleted later
+    await click('#saveLook', 1500)
+    await click('.tile.on:has-text("Shirt or blouse") [data-change]'); await click('#addDelete', 900)
+    await click('nav a[data-view=saved]', 1500); await pg.click('#panel button:has-text("Wear this")'); await wait(1800)
+    check('a saved look brings back a deleted garment', 'Shirt or blouse' in await T('#wearing') and len(await stored()) == n, await T('#wearing'))
+    # still there after closing the app
+    before = await worn()
+    await pg.reload(); await wait(3500)
+    check('own clothes are kept for the next visit', await worn() == before and await count('#wearing [data-worn^=own_]') == before.count('own'), str(await worn()))
+    # what is stored may be old or damaged
+    await pg.evaluate("""() => { const a = JSON.parse(localStorage.getItem('wearperfect.own')); a.push(null, 7, { id: 'own_x', kind: 'hat', sizes: [] }, { id: '<b>', kind: 'tee', sizes: [{ size: 'M', chest: 100 }] }, { id: 'own_ok', kind: 'tee', cloth: 'gold', color: 'url(x)', name: '<img src=x onerror=alert(1)>', sizes: [{ size: 'M', chest: 104, waist: 'x' }] }); localStorage.setItem('wearperfect.own', JSON.stringify(a)); }""")
+    await pg.reload(); await wait(3500); await click('[data-step="2"]', 900)
+    check('damaged records are left out and the rest is made safe', await count('.tile[data-tile^=own_]') == n + 1 and await count('.tile img[src="x"]') == 0, str(await count('.tile[data-tile^=own_]')))
+    await pg.evaluate("localStorage.setItem('wearperfect.own', '{broken')"); await pg.reload(); await wait(3000)
+    check('a broken list does not stop the app', await count('#wearing') == 1 and await count('.tabs button') == 2)
+    check('no errors with size charts', not errors, str(errors[:3]))
+    await pg.close()
+
+PARTS = {'walk': walk, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts}
 PARTS.update({str(w): (lambda b, w=w, h=h: width(b, w, h)) for w, h in [(360, 640), (390, 800), (700, 900), (760, 900), (1100, 800)]})
 async def main():
     chosen = sys.argv[1:] or list(PARTS)

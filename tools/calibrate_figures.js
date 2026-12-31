@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'); const root = path.join(__dirname, '..');
 let src = fs.readFileSync(root + '/js/figure.js', 'utf8');
 src = src.replace(/const CALIBRATION = \{[\s\S]*?\n  \};/, 'const CALIBRATION = { male: { bend: {}, keys: [], gain: [] }, female: { bend: {}, keys: [], gain: [] } };');
-const WP = require(root + '/js/body.js'); require(root + '/js/fit.js'); require(root + '/js/extras.js'); eval(src);
+const WP = require(root + '/js/body.js'); require(root + '/js/fit.js'); require(root + '/js/clothes.js'); require(root + '/js/extras.js'); eval(src);
 for (const n of ['male', 'female']) {
   const j = JSON.parse(fs.readFileSync(`${root}/models/${n}.json`)), b = Buffer.from(j.mesh, 'base64');
   WP.addFigure(n, b.buffer.slice(b.byteOffset, b.byteOffset + b.length));

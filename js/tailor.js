@@ -91,6 +91,20 @@
       v[i + NX] /= l; v[i + NX + 1] /= l; v[i + NX + 2] /= l;
     }
   }
+  /* Trims a ragged cut: loose scraps go, and the line is evened out along its length. */
+  function smoothCut(m, passes) {
+    const n = count(m), root = Int32Array.from({ length: n }, (_, i) => i), find = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, size = new Map();
+    for (let i = 0; i < m.idx.length; i += 3) { const a = find(m.idx[i]); root[find(m.idx[i + 1])] = a; root[find(m.idx[i + 2])] = a; }
+    for (let i = 0; i < m.idx.length; i += 3) { const r = find(m.idx[i]); size.set(r, (size.get(r) || 0) + 1); }
+    const most = Math.max(...size.values()), kept = i => size.get(find(i)) > most * 0.05;
+    m.idx = m.idx.filter((v, i) => kept(m.idx[i - i % 3])); m.cut = m.cut.filter(([a]) => kept(a));
+    const beside = new Map(); m.cut.forEach(([a, b]) => { [[a, b], [b, a]].forEach(([p, q]) => { if (!beside.has(p)) beside.set(p, []); beside.get(p).push(q); }); });
+    for (let pass = 0; pass < passes; pass++) {
+      const to = [...beside].filter(([, near]) => near.length === 2).map(([i, [a, b]]) => [i, [0, 1, 2].map(k => m.v[i * N + k] * 0.5 + (m.v[a * N + k] + m.v[b * N + k]) * 0.25)]);
+      to.forEach(([i, at]) => at.forEach((v, k) => { m.v[i * N + k] = v; }));
+    }
+    return m;
+  }
   const lifted = (m, by) => { for (let i = 0; i < m.v.length; i += N) for (let k = 0; k < 3; k++) m.v[i + k] += m.v[i + NX + k] * by; return m; };
   const shaded = (m, by) => { for (let i = SHADE; i < m.v.length; i += N) m.v[i] *= by; return m; };
   /* A seam: a thin darker line along a cut, on the cloth beside it. */
@@ -157,12 +171,32 @@
       let i = 1; while (i < rings.length - 1 && rings[i].y < y) i++;
       const a = rings[i - 1], b = rings[i], t = clamp((y - a.y) / (b.y - a.y || 1), 0, 1);
       const cx = lerp(a.cx || 0, b.cx || 0, t), cz = lerp(a.cz, b.cz, t);
-      return { cx, cz, gap: lerp(list[i - 1].gap, list[i].gap, t), most: lerp(list[i - 1].most || 0, list[i].most || 0, t), rad: th => {
+      return { cx, cz, deep: lerp(list[i - 1].deep || 0, list[i].deep || 0, t), gap: lerp(list[i - 1].gap, list[i].gap, t), most: lerp(list[i - 1].most || 0, list[i].most || 0, t), rad: th => {
         const u = ((th / TAU) % 1 + 1) % 1 * n, j = Math.floor(u) % n, k = u - Math.floor(u), j1 = (j + 1) % n;
         return lerp(a.rad[j] * (1 - k) + a.rad[j1] * k, b.rad[j] * (1 - k) + b.rad[j1] * k, t);
       } };
     };
   }
+  const ripple = (th, n) => WP.ripple(th, n);
+  /* A hanging tube of cloth from ring to ring, hem first, with its folds. The hollows of the folds are in shade. */
+  function hanging(at, hemY, low, folds, wave) {
+    const steps = Math.max(8, Math.round((low - hemY) / 1.5)), deepest = at(hemY).deep, turns = deepest > 0.3 ? 168 : 96, rows = [], dark = [];
+    for (let i = 0; i <= steps + 2; i++) {
+      const yy = lerp(hemY, low, i / steps), o = at(yy), fall = Math.pow(clamp((low - yy) / (low - hemY), 0, 1), 1.6) * wave;
+      rows.push(Array.from({ length: turns }, (_, j) => {
+        const th = TAU * j / turns, fold = o.deep ? ripple(th, folds) : 0;
+        const r = o.rad(th) - (i > steps ? 0.12 : 0) + o.deep * fold + fall * (1 + 0.6 * Math.sin(th * 7 + 0.8) + 0.4 * Math.sin(th * 4 - 1.3));
+        dark.push(1 - 0.2 * Math.max(0, -fold) * o.deep / (o.deep + 1.2));
+        return [o.cx + Math.cos(th) * r, yy, o.cz + Math.sin(th) * r];
+      }));
+    }
+    const m = tube(rows, 0, steps + 1);
+    for (let i = 0; i < count(m); i++) m.v[i * N + SHADE] = dark[i];
+    return m;
+  }
+  /* The size of the garment's own thickness at an edge, and how far cloth is smoothed: stiff cloth bridges more. */
+  const thickOf = c => 0.42 + c.thick, evened = (c, usual) => Math.round(usual * clamp(1.6 - 1.1 * c.soft, 0.6, 1.5));
+
   /* Half the angle by which the front stands open at any height: enough that no more cloth is drawn than there is. */
   function opening(at) {
     const known = new Map();
@@ -307,11 +341,15 @@
   /* ---------- Tops and dresses ---------- */
   const CUT = {
     tee: { neck: { side: 0.9, front: 6.2, back: 0.8 }, band: 2.1, hemWave: 0.7 },
-    oxford: { neck: { side: 0.9, front: 5, back: 0.4 }, open: 8.5, placket: 1.6, cuff: 5.6, tail: 5, hemWave: 0.5 },
-    dress: { neck: { side: 0.2, front: 8.5, back: 1.8 }, band: 1.1, hemWave: 1.5 }
+    longtee: { neck: { side: 0.9, front: 5.6, back: 0.7 }, band: 2.1, hemWave: 0.7 },
+    vest: { neck: { side: 0.2, front: 9.5, back: 3 }, band: 1.1, hemWave: 0.7 },
+    shirt: { neck: { side: 0.9, front: 5, back: 0.4 }, open: 8.5, placket: 1.6, cuff: 5.6, tail: 5, hemWave: 0.5, collar: true },
+    sweater: { neck: { side: 1.3, front: 4.4, back: 0.3 }, band: 2.8, hemWave: 0.2 },
+    jacket: { neck: { side: 1.1, front: 4.6, back: 0.2 }, open: 12, placket: 2, hemWave: 0.3, collar: true, coat: true },
+    dress: { neck: { side: 0.2, front: 8.5, back: 1.8 }, band: 1.1, hemWave: 0.5 }
   };
   WP.cutTop = function (g, f, list, opts) {
-    const cut = CUT[g.id] || CUT.tee, clear = opts.clear, gm = opts.chart, y = f.y;
+    const cut = CUT[g.kind] || CUT.tee, clear = opts.clear, gm = opts.chart, y = f.y, stuff = opts.cloth, thick = thickOf(stuff);
     const at = rounds(list), hemY = list[0].ring.y, topY = y.neck, high = y.highChest;
     const low = f.armpit - (f.figure === 'female' ? 9 : 5);   /* on her, below the band of the top she wears */
     const [S, E, W] = f.bones, upper = Math.hypot(...E.map((v, k) => v - S[k])), fore = Math.hypot(...W.map((v, k) => v - E[k])), total = upper + fore;
@@ -326,8 +364,10 @@
       });
       return best.t;
     };
-    const long = g.sleeve === 'long', end = g.sleeve ? clamp((gm.sleeve + 2) / f.L, 0.15, 1.04) : 0;
-    const sleeveGirth = t => long ? WP.interp([[0.12, gm.bicep], [0.28, gm.bicep], [0.6, gm.bicep * 0.82], [0.9, gm.bicep * 0.68], [1, gm.bicep * 0.6]], t) : gm.bicep;
+    const long = g.sleeve && gm.sleeve > 30, end = g.sleeve ? clamp((gm.sleeve + 2) / f.L, 0.15, 1.04) : 0;
+    const ownGirth = t => long ? WP.interp([[0.12, gm.bicep], [0.28, gm.bicep], [0.6, gm.bicep * 0.82], [0.9, gm.bicep * 0.68], [1, gm.bicep * 0.6]], t) : gm.bicep;
+    /* the arm, and the sleeve that is worn under this one */
+    const armIn = t => Math.max(f.armAt(clamp(t, 0.05, 1)) + 2.2 + Math.max(0, clear - 1.2) * TAU, opts.underArm ? opts.underArm(t) + 5 : 0), sleeveGirth = t => Math.max(ownGirth(t), armIn(t));
     const reach = (g.sleeve ? end : 0.1) + 0.2;
 
     /* Neckline: a curve that dips at the front, and a little at the back. */
@@ -336,11 +376,13 @@
     const vee = topY - (cut.open || 0);
     /* The armhole: a line from the point of the shoulder, curving in, to under the arm. */
     const seat = f.sw / 2 - (g.sleeve ? 0 : 1.8), inner = f.armpitX - (g.sleeve ? 0 : 0.4);
+    /* Without a sleeve, cloth under the arm ends where the garment hangs at the side; what lies further out is the arm. */
+    const pit = f.armpit + (f.figure === 'female' ? 2 : 0), side = yy => { const o = at(Math.min(yy, f.armpit - 2)); return Math.max(o.rad(0) + o.cx, o.rad(Math.PI) - o.cx) + 0.6; };
     const armhole = m => (x, yy, z, i) => {
       const rise = clamp((yy - f.armpit) / (y.shoulder - f.armpit), 0, 1.3);
-      const line = lerp(inner, seat, rise) - Math.sin(Math.min(1, rise) * Math.PI) * 0.9 + (g.sleeve ? 0 : 9 * Math.pow(Math.max(0, f.armpit + 6 - yy) / 5, 2));
+      const line = lerp(inner, seat, rise) - Math.sin(Math.min(1, rise) * Math.PI) * 0.9 + (g.sleeve ? 0 : (side(yy) - inner) * ease01(pit + 4, pit - 1, yy));
       const plane = line - Math.abs(x), under = (0.5 - m.v[i + ARM]) * 4, w = ease01(f.armpit - 1, f.armpit + 4, yy);
-      return g.sleeve ? lerp(under, plane, w) : w < 1 && m.v[i + ARM] > 0.5 ? -1 : plane;
+      return g.sleeve ? lerp(under, plane, w) : yy < f.armpit - 1 ? Math.min(plane, under) : plane;
     };
     /* Too small to close: the front stands open by as much as is missing. */
     const ajar = opening(at), ease = [-6, -3, 0, 3, 6], open = yy => {   /* evened out, and closing towards the neck */
@@ -351,9 +393,10 @@
     const gaping = list.some(c => c.gap > 0.02);
     /* Skin that is well inside the cloth is not drawn, so it can never show through. */
     const hemEnd = hemY + 4 + (cut.tail || 0), armLine = armhole({ v: { [ARM]: 0 } });
-    const covers = (x, yy, z, part) => {
-      if (part) return !!g.sleeve && (end - armT([x, yy, z], part === 1 ? 1 : -1)) * total > 3;
-      if (yy < hemEnd || neckline(x, yy, z) < 0.6) return false;
+    /* `near` is for clothes worn under this one: they stop being drawn closer to its edges than the skin does. */
+    const covers = (x, yy, z, part, near) => {
+      if (part) return !!g.sleeve && (end - armT([x, yy, z], part === 1 ? 1 : -1)) * total > (near ? -0.3 : 3);
+      if (yy < hemEnd - (near ? 2.5 : 0) || neckline(x, yy, z) < 0.6) return false;
       if (cut.open && z > neckZ && yy > vee - 1 && Math.abs(x) < (yy - vee) * 0.34 + 0.9) return false;
       if (gaping) { const q = fromFront(x, yy, z); if ((Math.abs(q.a) - open(yy) / 2) * q.r < 3) return false; }
       return !!g.sleeve || armLine(x, yy, z, 0) > lerp(1.8, 0.4, ease01(f.armpit + 3, f.armpit + 9, yy));
@@ -368,17 +411,17 @@
           const side = part === 1 ? 1 : -1, t = armT(q, side);
           if (!g.sleeve) return { at: off(q, n, clear), t };
           const here = f.armPoint(side, clamp(t, 0, 1.1)), skin = f.armAt(Math.min(1, Math.max(0.05, t)));
-          const want = Math.max(sleeveGirth(t), skin + 2.2), k = want / skin, r = q.map((v, i) => v - here.c[i]);
+          const want = sleeveGirth(t), k = want / skin, r = q.map((v, i) => v - here.c[i]);
           /* a loose sleeve hangs: most of its spare width is under the arm */
-          const spare = (k - 1) * skin / TAU, down = [0, -1, 0], dd = here.dir[1] * -1, drop = down.map((v, i) => v - here.dir[i] * dd);
-          const sleeve = r.map((v, i) => here.c[i] + v * k + drop[i] * spare * 0.55);
+          const hangs = opts.underArm ? 0.25 : clamp(stuff.soft + 0.05, 0.25, 0.8), spare = (k - 1) * skin / TAU, down = [0, -1, 0], dd = here.dir[1] * -1, drop = down.map((v, i) => v - here.dir[i] * dd);
+          const sleeve = r.map((v, i) => here.c[i] + v * k + drop[i] * spare * hangs);
           return { at: mix3(off(q, n, clear), sleeve, ease01(0.04, 0.24, t)), t };
         }
         const o = at(q[1]), dx = q[0] - o.cx, dz = q[2] - o.cz, r = Math.hypot(dx, dz) || 1, wall = o.rad(Math.atan2(dz, dx));
         const wide = lerp(wall, Math.max(wall, r + clear * 0.6), ease01(low, low + 4, q[1])), shell = [o.cx + dx / r * wide, q[1], o.cz + dz / r * wide];
         return { at: mix3(off(q, n, clear), shell, (1 - ease01(0.3, 0.75, n[1])) * (1 - ease01(topY - 7, topY - 1, q[1])) * ease01(0.2, 0.45, r / wall)) };
       },
-      (yy, part) => part ? 1 : ease01(low, low + 10, yy), 0.3, 26, covers);
+      (yy, part) => part ? 1 : ease01(low, low + 10, yy), 0.3, evened(stuff, 26), covers);
     for (let i = 0; i < top.v.length; i += N) if (top.v[i + ARM]) top.v[i + ARM_T] = armT([top.v[i], top.v[i + 1], top.v[i + 2]], top.v[i] < 0 ? -1 : 1);
     const spot = (th, yy) => { const o = at(yy), r = o.rad(th); return [o.cx + Math.cos(th) * r, yy, o.cz + Math.sin(th) * r]; }, turn = (x, yy, z) => { const o = at(yy); return Math.atan2(z - o.cz, x - o.cx); };
     blend(top, yy => 1 - ease01(low, low + 6, yy), spot, turn);
@@ -387,16 +430,8 @@
     const sleeveEnds = whole.cut.length ? whole : null;
 
     /* Lower part, hanging from there to the hem. A loose hem falls in soft waves. */
-    const rows = [], count_ = Math.max(8, Math.round((low - hemY) / 1.5)), turns = 96;
-    const wave = cut.hemWave * clamp((opts.spare || 0) / 8, 0.25, 1);
-    for (let i = 0; i <= count_ + 2; i++) {
-      const yy = lerp(hemY, low, i / count_), o = at(yy), fall = Math.pow(clamp((low - yy) / (low - hemY), 0, 1), 1.6) * wave;
-      rows.push(Array.from({ length: turns }, (_, j) => {
-        const th = TAU * j / turns, r = o.rad(th) - (i > count_ ? 0.12 : 0) + fall * (1 + 0.6 * Math.sin(th * 7 + 0.8) + 0.4 * Math.sin(th * 4 - 1.3));
-        return [o.cx + Math.cos(th) * r, yy, o.cz + Math.sin(th) * r];
-      }));
-    }
-    const skirt = blend(tube(rows, 0, count_ + 1), yy => ease01(low - 5, low, yy), spot, turn);
+    const wave = cut.hemWave * clamp((opts.spare || 0) / 8, 0.25, 1) * clamp(stuff.soft / 0.45, 0.2, 1);
+    const skirt = blend(hanging(at, hemY, low, opts.folds, wave), yy => ease01(low - 5, low, yy), spot, turn);
     const parts = [], add = (m, name, extra) => { if (m.idx.length) parts.push(Object.assign({ name: g.id + '_' + name, piece: m }, extra)); };
     /* a band of doubled cloth: it stands a little proud, with a visible edge */
     const trim = (m, by, shade, name, extra) => { add(shaded(lifted(m, by), shade), name, Object.assign({ plain: true }, extra)); add(edge(m, by + 0.03), name + '_edge', extra); add(seam(m, 0.22, 0.7), name + '_seam', extra); };
@@ -404,19 +439,20 @@
 
     if (!g.sleeve) { const line = armhole(whole); whole = refine(whole, (x, yy, z, i) => Math.abs(line(x, yy, z, i)) < 0.8); }
     let [trunkTop, armsBoth] = split(whole, armhole(whole), true);
+    if (!g.sleeve) smoothCut(trunkTop, 14);
     trunkTop = refine(trunkTop, (x, yy, z) => { const v = neckline(x, yy, z); return v > -0.5 && v < 2.6; });
 
     /* Shirts also open in a V, down to the first closed button. */
     let trunk = split(trunkTop, neckline);
     const rim = points(trunk), rimTrunk = trunk;
     if (cut.open) trunk = splitHalves(trunk, () => (x, yy, z) => z < neckZ ? 1 : Math.abs(x) - (yy - vee) * 0.34)[0];
-    if (g.id !== 'oxford') add(edge(rimTrunk, 0.5), 'neck_edge');
-    else add(edge(trunk, 0.4), 'front_edge');
-    if (!g.sleeve) add(edge(trunkTop, 0.5), 'arm_edge');
+    if (!cut.open) add(edge(rimTrunk, thick), 'neck_edge');
+    else add(edge(trunk, thick - 0.08), 'front_edge');
+    if (!g.sleeve) add(edge(trunkTop, thick), 'arm_edge');
 
     let body = join([trunk, skirt]);
-    add(edge(skirt, 0.5), 'hem_edge');
-    if (cut.tail) {   /* a shirt tail is higher at the sides */
+    add(edge(skirt, thick), 'hem_edge');
+    if (cut.tail && !(hemY > y.waist)) {   /* a shirt tail is higher at the sides */
       const o = at(hemY + 3); parts.pop();
       body = split(body, (x, yy, z) => { const r = Math.hypot(x - o.cx, z - o.cz) || 1, c = (x - o.cx) / r; return yy - hemY - 0.05 - cut.tail * Math.pow(Math.abs(c), 2.5); });
       add(edge(body, 0.4), 'hem_edge');
@@ -442,24 +478,27 @@
       const [main, strip] = splitHalves(front, () => (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return Math.abs(x) - cut.placket; const q = fromFront(x, yy, z); return (Math.abs(q.a) - half) * q.r - cut.placket; });
       front = main;
       add(place(lifted(strip, 0.18), true), 'placket', { panel: 'body' }); add(edge(strip, 0.2), 'placket_edge'); add(seam(strip, 0.16, 0.7), 'placket_seam');
-      const spots = [], step = (vee - 1 - (hemY + 9)) / 5;
-      for (let i = 0; i < 6; i++) {
+      /* a coat of wool or cotton has a few large buttons, any other jacket a zip */
+      const zip = cut.coat && !['wool', 'cotton', 'linen', 'knit', 'denim', 'sdenim'].includes(stuff.id), few = cut.coat ? 4 : 6, bottom = hemY + Math.min(cut.coat ? 14 : 9, (vee - hemY) * 0.3);
+      if (zip) add(shaded(lifted(split(strip, (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return 0.42 - Math.abs(x); const q = fromFront(x, yy, z); return 0.5 - (Math.abs(q.a) - half) * q.r; }), 0.16), 1), 'zip', { plain: true, colour: '#83888f' });
+      const spots = [], step = (vee - 1 - bottom) / (few - 1);
+      for (let i = 0; i < (zip ? 0 : few); i++) {
         const yy = vee - 1 - step * i, half = open(yy) / 2, x = half > 0.02 ? -Math.sin(half) * at(yy).rad(Math.PI / 2) - 0.9 : 0;
         const spot = nearest(strip, (a, b, c) => Math.hypot(a - x, b - yy) + (c < at(yy).cz ? 99 : 0));
-        if (spot) spots.push(button(spot, 0.58));
+        if (spot) spots.push(button(spot, cut.coat ? 1.05 : 0.58));
       }
-      add(join(spots), 'buttons', { plain: true, colour: '#f1f1ee' });
+      if (spots.length) add(join(spots), 'buttons', { plain: true, colour: cut.coat ? '#3a3d42' : '#f1f1ee' });
     }
     add(place(front, true), 'front', { panel: 'body' });
     add(place(rear, false), 'back', { panel: 'body' });
-    if (g.id === 'oxford') add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY), 'collar', { plain: true });
+    if (cut.collar) add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY), 'collar', { plain: true });
 
     if (g.sleeve) {
-      if (sleeveEnds) add(edge(sleeveEnds, 0.45), 'sleeve_edge', { zone: 'bicep' });
+      if (sleeveEnds) add(edge(sleeveEnds, thick - 0.05), 'sleeve_edge', { zone: 'bicep' });
       const frameAt = (v, i) => { const side = v[i] < 0 ? -1 : 1, here = f.armPoint(side, clamp(v[i + ARM_T], 0, 1.1)), r = [0, 1, 2].map(k => v[i + k] - here.c[k]); return { u: r[0] * here.u[0] + r[1] * here.u[1] + r[2] * here.u[2], w: r[0] * here.v[0] + r[1] * here.v[1] + r[2] * here.v[2] }; };
       let sleeves = armsBoth;
       add(seam(armsBoth, 0.28, 0.72), 'arm_seam', { zone: 'bicep' });
-      if (cut.cuff && end * total > 20) {
+      if (cut.cuff && end * total > 40) {
         const [cuff, main] = split(sleeves, (x, yy, z, i) => (sleeves.v[i + ARM_T] - end) * total + cut.cuff, true);
         trim(cuff, 0.2, 0.98, 'cuffs', { zone: 'bicep' });
         const studs = [-1, 1].map(side => nearest(cuff, (a, b, c) => { const h = f.armPoint(side, end - cut.cuff / 2 / total); return Math.hypot(a - h.c[0] - h.v[0] * -1 - h.u[0] * 3, b - h.c[1] - h.v[1] * -1 - h.u[1] * 3, c - h.c[2] + 1); })).filter(Boolean);
@@ -474,7 +513,7 @@
         add(m, 'sleeves' + k, { panel: 'sleeve', zone: 'bicep' });
       });
     }
-    return Object.assign(finish(parts, g, opts, zones), { covers });
+    return Object.assign(finish(parts, g, opts, zones), { covers, collar: !!cut.collar, armGirthAt: t => g.sleeve && t < end ? sleeveGirth(t) : 0 });
   };
 
   /* A shirt collar: a stand round the neck, folded over into a leaf with two points at the front. */
@@ -517,21 +556,74 @@
     return m;
   }
 
-  /* ---------- Jeans ---------- */
+  /* ---------- Bands at the waist ---------- */
+  const WAIST = { jeans: { band: 4, loops: true, colour: '#a3a7ad' }, trousers: { band: 3.6, loops: true, colour: '#3a3d42' }, shorts: { band: 3.8, loops: true, colour: '#e4e4e0' }, leggings: { band: 4.5 }, skirt: { band: 3.2 } };
+  function waistband(g, band, bandY, waist, at, ajar, add) {
+    const style = WAIST[g.kind] || WAIST.jeans;
+    add(shaded(lifted(band, 0.22), 0.96), 'waistband', { plain: true }); add(edge(band, 0.24), 'waistband_edge'); add(seam(band, 0.2, 0.55), 'waistband_seam');
+    if (!style.loops) return;
+    const loops = [0.62, 2.0, Math.PI, -2.0, -0.62].map(a => {
+      const spot = yy => nearest(band, (x, b, z) => { const o = at(yy); return Math.abs(b - yy) + 6 * Math.abs(Math.atan2(Math.sin(Math.atan2(x - o.cx, z - o.cz) - a), Math.cos(Math.atan2(x - o.cx, z - o.cz) - a))); });
+      const high = [bandY - 0.3, waist - 2, waist - 0.1];
+      return sheet(high.map(yy => { const s = spot(yy), t = [-s[NX + 2], 0, s[NX]]; return [-0.55, 0.55].map(w => [s[0] + s[NX] * 0.4 + t[0] * w, yy, s[2] + s[NX + 2] * 0.4 + t[2] * w]); }), false);
+    });
+    add(join(loops), 'loops', { plain: true });
+    const half = ajar(waist - 2), x = half > 0.02 ? -Math.sin(half) * at(waist - 2).rad(Math.PI / 2) - 1.2 : 0;
+    const stud = nearest(band, (a, b, c) => Math.hypot(a - x, b - (waist - 2)) + (c < 0 ? 99 : 0));
+    if (stud) add(button(stud, 0.85), 'button', { plain: true, colour: style.colour });
+  }
+  /* Opens a piece at the front by the cloth that is missing, as a fly or a zip that does not close. */
+  const ajarAt = (piece_, at, half) => splitHalves(piece_, () => (x, yy, z) => { const h = half(yy); if (h <= 0.004) return 1; const o = at(yy); return (Math.abs(Math.atan2(x - o.cx, z - o.cz)) - h) * Math.hypot(x - o.cx, z - o.cz); })[0];
+
+  /* ---------- Skirts ---------- */
+  WP.cutSkirt = function (g, f, list, opts) {
+    const at = rounds(list), ajar = opening(at), hemY = list[0].ring.y, waist = opts.waist, y = f.y, thick = thickOf(opts.cloth), covered = opts.covered && opts.covered < waist ? Math.max(opts.covered, hemY + 4) : 0;
+    const parts = [], add = (m, name, extra) => { if (m.idx.length) parts.push(Object.assign({ name: g.id + '_' + name, piece: m }, extra)); };
+    let whole = hanging(at, hemY, waist, opts.folds, 0);
+    add(edge(whole, thick), 'hem_edge');
+    const gaping = list.some(c => c.gap > 0.02);
+    if (covered) whole = split(whole, (x, yy) => covered - yy);   /* nobody sees what is under a top */
+    else { const top = split(whole, (x, yy) => waist - 0.02 - yy); add(edge(top, thick), 'waist_edge'); whole = top; }
+    if (gaping) { whole = ajarAt(whole, at, yy => ajar(yy) * ease01(y.lowHip - 6, y.lowHip + 2, yy)); add(edge(whole, thick), 'gap_edge'); }
+    const bandY = waist - WAIST.skirt.band;
+    if (!covered) { const [main, band] = split(whole, (x, yy) => bandY - yy, true); whole = main; waistband(g, band, bandY, waist, at, ajar, add); }
+    split(whole, (x, yy, z) => z - at(yy).cz, true).forEach((m, back) => {
+      for (let i = 0; i < m.v.length; i += N) {
+        const o = at(m.v[i + 1]), z = m.v[i + 2] - o.cz, th = Math.atan2(back ? Math.min(0, z) : Math.max(0, z), m.v[i] - o.cx);
+        m.v[i + U] = back ? 0.5 + 0.5 * Math.min(1, (th > 0 ? Math.PI : -th) / Math.PI) : 0.5 * (1 - th / Math.PI);
+        m.v[i + U + 1] = (m.v[i + 1] - hemY) / (waist - hemY);
+      }
+      add(m, back ? 'back' : 'front', { panel: 'body' });
+    });
+    return Object.assign(finish(parts, g, opts, [['hip', (y.hip + y.waist) / 2], ['waist', 1e9]]),
+      { covers: (x, yy, z, part) => !part && yy > hemY + 4 && yy < (covered || waist) - 3 && !(gaping && yy > y.lowHip - 8 && z > 0) });
+  };
+
+  /* ---------- Jeans, trousers, leggings and shorts ---------- */
   WP.cutJeans = function (g, f, list, opts) {
-    const ajar = opening(rounds(list));
-    const clear = opts.clear, gm = opts.chart, y = f.y, I = f.I, at = rounds(list), waist = y.waist - 2.5, low = I - 11, hemY = opts.hemY;
-    const girth = [[5, gm.hem], [I * 0.6, gm.knee], [I - 3, gm.thigh], [y.hip, gm.thigh * 1.04]];
+    const ajar = opening(rounds(list)), stuff = opts.cloth, thick = thickOf(stuff);
+    const clear = opts.clear, gm = opts.chart, y = f.y, I = f.I, at = rounds(list), waist = y.waist - 2.5, hemY = opts.hemY, short = hemY > I - 13, low = short ? Math.min(hemY, I - 3) : I - 11;
+    const girth = WP.legStops(gm, hemY, f), hold = 1 - 0.55 * clamp((stuff.soft - 0.25) / 0.75, 0, 1), folds = Math.round(lerp(3, 7, stuff.soft));
+    /* one leg: how wide it stands at a height, and how deep its folds are */
     const legC = yy => {
-      const skin = f.legAt(yy).C, C = Math.max(WP.interp(girth, yy), skin + clear * TAU);
-      return C + (gm.inseam > I - 5 ? Math.max(0, Math.sin(yy * 1.5 + 1)) * 1.7 * (1 - ease01(9, 19, yy)) : 0);
+      const skin = f.legAt(yy).C + clear * TAU, want = WP.interp(girth, yy), w = clamp((low - yy) / 16, 0, 1);
+      const fall = w && hold < 1 && want > skin + 1 ? WP.hang(skin, want, 1 - (1 - hold) * w, folds) : { round: Math.max(want, skin), deep: 0 };
+      if (gm.inseam > I - 5) fall.round += Math.max(0, Math.sin(yy * 1.5 + 1)) * 1.7 * (1 - ease01(9, 19, yy));
+      return fall;
     };
-    const n = 64, ringOf = (side, yy) => f.legRing(side, yy, legC(yy), n);
+    const n = 64;
     const cache = new Map(), leg = (side, yy) => {
       const key = side + ':' + Math.round(yy * 4);
-      if (!cache.has(key)) { const r = f.legRing(side, Math.round(yy * 4) / 4, legC(yy), n), c = f.legCentre(side, yy); cache.set(key, { c, rad: r.map(q => Math.hypot(q[0] - c[0], q[2] - c[1])) }); }
+      if (!cache.has(key)) {
+        const c = f.legCentre(side, yy), fall = legC(yy), rad = f.legRing(side, Math.round(yy * 4) / 4, fall.round, n).map((q, j) => {
+          const r = Math.hypot(q[0] - c[0], q[2] - c[1]), inward = -Math.cos(TAU * j / n) * side;
+          return inward > 0.05 ? Math.min(r, (Math.abs(c[0]) - 0.1) / inward) : r;   /* wide legs meet in the middle and go no further */
+        });
+        cache.set(key, { c, rad, deep: fall.deep });
+      }
       return cache.get(key);
     };
+    const ringOf = (side, yy) => { const l = leg(side, yy); return Array.from({ length: n }, (_, j) => { const th = TAU * j / n, r = l.rad[j] + (l.deep ? l.deep * ripple(th, folds) : 0); return [Math.max(0.1, (l.c[0] + Math.cos(th) * r) * side) * side, yy, l.c[1] + Math.sin(th) * r]; }); };
     const upper = fromSkin(f, (x, yy, z, part) => !part && yy > low - 10 && yy < waist + 10,
       (q, nq) => {
         const side = q[0] < 0 ? -1 : 1, skin = off(q, nq, clear), w = ease01(I - 3, I + 7, q[1]);
@@ -542,40 +634,33 @@
         const onTrunk = mix3(skin, [o.cx + ex / er * trunkAt, q[1], o.cz + ez / er * trunkAt], ease01(0.5, 0.85, er / trunk));
         const out = mix3(onLeg, onTrunk, w);
         return { at: [q[1] < I + 1 ? Math.max(0.12, out[0] * side) * side : out[0], out[1], out[2]] };
-      }, yy => ease01(low, low + 11, yy), 0.4, 14);
+      }, yy => ease01(low + 2.5, low + 12, yy), Math.min(0.4, clear), evened(stuff, 14));
     const spot = (th, yy, side) => { const l = leg(side, yy), u = ((th / TAU) % 1 + 1) % 1 * n, j = Math.floor(u) % n, r = lerp(l.rad[j], l.rad[(j + 1) % n], u - Math.floor(u)); return [l.c[0] + Math.cos(th) * r, yy, l.c[1] + Math.sin(th) * r]; };
     const turn = (x, yy, z) => { const l = leg(x < 0 ? -1 : 1, yy); return Math.atan2(z - l.c[1], x - l.c[0]); };
     blend(upper, yy => 1 - ease01(low, low + 5, yy), spot, turn);
     let seat = split(upper, (x, yy) => yy - low);
     seat = split(seat, (x, yy) => waist - yy);
-    const parts = [], add = (m, name, extra) => { if (m.idx.length) parts.push(Object.assign({ name: 'jeans_' + name, piece: m }, extra)); };
-    if (!opts.covered) add(edge(seat, 0.45), 'waist_edge');
-    const legs = [1, -1].map(side => {
+    const parts = [], add = (m, name, extra) => { if (m.idx.length) parts.push(Object.assign({ name: g.id + '_' + name, piece: m }, extra)); };
+    if (!opts.covered) add(edge(seat, thick), 'waist_edge');
+    /* short legs end while they still follow the thigh; longer ones hang from there as a tube */
+    if (short) { seat = split(seat, (x, yy) => yy - low - 0.02); add(edge(seat, thick), 'hem_edge'); }
+    const legs = short ? [] : [1, -1].map(side => {
       const rows = [], steps = 40;
       for (let i = 0; i <= steps + 2; i++) rows.push(ringOf(side, lerp(hemY, low, i / steps)));
-      const m = blend(tube(rows, 0, steps + 1), yy => ease01(low - 5, low, yy), spot, turn); add(edge(m, 0.5), 'hem_edge');
+      const m = blend(tube(rows, 0, steps + 1), yy => ease01(low - 5, low, yy), spot, turn); add(edge(m, thick), 'hem_edge');
       return m;
     });
     let whole = join([seat].concat(legs));
     if (opts.covered) whole = split(whole, (x, yy) => opts.covered - yy);   /* nobody sees what is under a top */
     if (list.some(c => c.gap > 0.02)) {   /* the fly does not close */
-      whole = split(whole, (x, yy, z) => { if (yy < I) return 1; const o = at(yy), half = ajar(yy) * ease01(I, I + 6, yy); return half > 0.004 ? (Math.abs(Math.atan2(x - o.cx, z - o.cz)) - half) * Math.hypot(x - o.cx, z - o.cz) : 1; });
-      add(edge(whole, 0.4), 'gap_edge');
+      whole = ajarAt(whole, at, yy => yy < I ? 0 : ajar(yy) * ease01(I, I + 6, yy));
+      add(edge(whole, thick), 'gap_edge');
     }
-    const bandY = waist - 4;
+    const bandY = waist - (WAIST[g.kind] || WAIST.jeans).band;
     if (!opts.covered || opts.covered > waist) {
       const [main, band] = split(whole, (x, yy) => bandY - yy, true);
       whole = main;
-      add(shaded(lifted(band, 0.22), 0.96), 'waistband', { plain: true }); add(edge(band, 0.24), 'waistband_edge'); add(seam(band, 0.2, 0.55), 'waistband_seam');
-      const loops = [0.62, 2.0, Math.PI, -2.0, -0.62].map(a => {
-        const spot = yy => { const s = nearest(band, (x, b, z) => { const o = at(yy); return Math.abs(b - yy) + 6 * Math.abs(Math.atan2(Math.sin(Math.atan2(x - o.cx, z - o.cz) - a), Math.cos(Math.atan2(x - o.cx, z - o.cz) - a))); }); return s; };
-        const rowsOf = [bandY - 0.3, waist - 2, waist - 0.1].map(yy => { const s = spot(yy), t = [-s[NX + 2], 0, s[NX]]; return [-0.55, 0.55].map(w => [0, 1, 2].map(k => s[k] + s[NX + k] * 0.4 + t[k] * w)); });
-        return sheet(rowsOf.map(r => r.map((q, i) => [q[0], [bandY - 0.3, waist - 2, waist - 0.1][rowsOf.indexOf(r)], q[2]])), false);
-      });
-      add(join(loops), 'loops', { plain: true });
-      const half = ajar(waist - 2), x = half > 0.02 ? -Math.sin(half) * at(waist - 2).rad(Math.PI / 2) - 1.2 : 0;
-      const stud = nearest(band, (a, b, c) => Math.hypot(a - x, b - (waist - 2)) + (c < 0 ? 99 : 0));
-      if (stud) add(button(stud, 0.85), 'button', { plain: true, colour: '#a3a7ad' });
+      waistband(g, band, bandY, waist, at, ajar, add);
     }
     /* Four panels, as jeans are cut: front and back of each leg, from the outer seam to the inner one. */
     const mid = yy => { const o = at(Math.max(yy, I)), w = ease01(I - 1, I + 9, yy); return { o, w }; };
@@ -590,9 +675,22 @@
       add(m, 'panel' + k + b, { panel: 'body' });
     }));
     const gaping = list.some(c => c.gap > 0.02);
+    /* for what is worn over them: one line round both legs */
+    const seatC = yy => { const o = at(yy); let sum = 0; for (let i = 0; i < 48; i++) { const a = TAU * i / 48, b = TAU * (i + 1) / 48, r = o.rad(a), s = o.rad(b); sum += Math.hypot(Math.cos(a) * r - Math.cos(b) * s, Math.sin(a) * r - Math.sin(b) * s); } return sum; };
+    const girthAt = yy => yy < hemY || yy > waist ? 0 : yy >= I - 1 ? seatC(yy) : legC(yy).round + 4 * Math.abs(f.legCentre(1, yy)[0]);
     return Object.assign(finish(parts, g, opts, [['thigh', I + 1.5], ['hip', (y.hip + y.waist) / 2], ['waist', 1e9]]),
-      { covers: (x, yy, z, part) => !part && yy > hemY + 3 && yy < Math.min(waist, opts.covered || waist) - 3 && !(gaping && yy > I - 2 && z > 0) });
+      { girthAt, covers: (x, yy, z, part) => !part && yy > hemY + (short ? 4 : 3) && yy < Math.min(waist, opts.covered || waist) - 3 && !(gaping && yy > I - 2 && z > 0) });
   };
+  /* Clothes without the parts that are well inside whatever is worn over them. */
+  WP.underneath = (parts, over) => parts.map(part => {
+    if (!part.fabric || !part.arm) return part;
+    if (over.collar && /_collar/.test(part.name)) return Object.assign({}, part, { idx: [] });   /* two collars do not fit inside each other */
+    /* trousers are left in place for some way up, for anyone who looks in from below */
+    const up = parts.armGirthAt ? 0 : 8, covers = (x, y, z, arm) => over.covers(x, y, z, arm, true) && (!!arm || !up || over.covers(x, y - up, z, 0, true));
+    const p = part.pos, hid = Uint8Array.from({ length: part.arm.length }, (_, i) => covers(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], part.arm[i]) ? 1 : 0), idx = [];
+    for (let t = 0; t < part.idx.length; t += 3) if (!(hid[part.idx[t]] && hid[part.idx[t + 1]] && hid[part.idx[t + 2]])) idx.push(part.idx[t], part.idx[t + 1], part.idx[t + 2]);
+    return idx.length === part.idx.length ? part : Object.assign({}, part, { idx });
+  }).filter(part => part.idx.length);
   /* The figure without the skin that its clothes cover. */
   WP.tucked = function (parts, covers) {
     return !covers || !covers.length ? parts : parts.map(part => {
@@ -657,7 +755,9 @@
           for (let e = 0; e < 3; e++) { part.pos[i * 3 + e] = m.v[v + e]; part.nor[i * 3 + e] = m.v[v + NX + e]; }
           part.uv[i * 2] = m.v[v + U]; part.uv[i * 2 + 1] = m.v[v + U + 1]; part.shade[i] = m.v[v + SHADE];
         }
-        part.fabric = { id: g.id, panel: panel || 'plain', painted: !!opts.paint, hard: !!colour };
+        part.arm = new Uint8Array(n);
+        for (let i = 0; i < n; i++) part.arm[i] = m.v[i * N + ARM] > 0.5 ? m.v[i * N] < 0 ? 2 : 1 : 0;
+        part.fabric = { kind: g.kind, cloth: g.cloth, colour: g.color, long: !!(g.sleeve && opts.chart.sleeve > 30), panel: panel || 'plain', painted: !!opts.paint, hard: !!colour };
         out.push(part);
       });
     });

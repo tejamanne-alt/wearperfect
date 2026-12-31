@@ -1,6 +1,6 @@
 /* Clothes cut on the real figures: whole, no more cloth than their size chart allows, and skin hidden under them. */
 const fs = require('fs'), path = require('path'), assert = require('assert');
-const WP = require('../js/body.js'); ['fit', 'extras', 'figure', 'tailor'].forEach(n => require('../js/' + n + '.js'));
+const WP = require('../js/body.js'); ['fit', 'clothes', 'extras', 'figure', 'tailor'].forEach(n => require('../js/' + n + '.js'));
 for (const name of ['male', 'female']) {
   const b = Buffer.from(JSON.parse(fs.readFileSync(path.join(__dirname, '../models', name + '.json'))).mesh, 'base64');
   WP.addFigure(name, b.buffer.slice(b.byteOffset, b.byteOffset + b.length));

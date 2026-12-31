@@ -1,4 +1,5 @@
-/* What each fabric looks like: threads, seams, stitching and soft folds, drawn once in the browser.
+/* What each garment looks like close up. The kind of garment says where its seams, stitching and pockets go;
+   the cloth says what threads it has, how strong its creases are and how it shines. Drawn once in the browser.
    Everything is placed in centimetres on the flat garment: front half on the left, back half on the right,
    hem at the bottom. Jeans have four panels: front left, front right, back left, back right. */
 (function (root) {
@@ -32,6 +33,8 @@
           return t < 0 || t > 1 ? 0 : -deep * Math.exp(-s * s);
         });
       },
+      all(fn) { each(0, w, 0, h, fn); },
+      dent(x, y, wide, deep) { each(x - wide * 1.6, x + wide * 1.6, y - wide * 1.6, y + wide * 1.6, (a, b) => -deep * Math.exp(-((a - x) ** 2 + (b - y) ** 2) / (wide * wide * 0.5))); },
       picture() {
         const c = document.createElement('canvas'); c.width = c.height = res;
         const g = c.getContext('2d'), img = g.createImageData(res, res), d = img.data;
@@ -71,44 +74,129 @@
   }
 
   const DARK = 'rgba(10,14,28,', LIGHT = 'rgba(255,255,255,';
+  /* The threads of each weave, as a small change in brightness per point of the picture. */
+  const THREADS = {
+    check: (x, y) => ((x >> 1) + (y >> 1)) % 2 ? 0.022 : -0.022,
+    twill: (x, y) => (x + y) % 4 < 2 ? 0.035 : -0.035,
+    finetwill: (x, y) => (x + 2 * y) % 6 < 3 ? 0.022 : -0.022,
+    fine: (x, y) => (x + y) % 2 ? 0.012 : -0.012,
+    slub: (() => { const next = steady(97), across = Float32Array.from({ length: 1024 }, () => next() - 0.5), down = Float32Array.from({ length: 1024 }, () => next() - 0.5); return (x, y) => across[(y + (x >> 6) * 37) & 1023] * 0.1 + down[(x + (y >> 6) * 53) & 1023] * 0.1; })()
+  };
+  /* Cloth with a surface of its own: rows of knitted stitches, or the grain of leather. */
+  function surface(r, w, h, c) {
+    if (c.weave === 'knit') r.all((x, y) => { const row = y / 0.62, col = x / 0.8, v = Math.abs((col % 1) - 0.5) * 2; return 0.05 * Math.cos(Math.PI * v) + 0.035 * Math.cos((row + v * 0.8) * Math.PI * 2); });
+    if (c.weave === 'pebble') { const next = steady(61); for (let i = 0; i < w * h * 0.5; i++) r.dent(next() * w, next() * h, 0.28 + next() * 0.4, 0.02 + next() * 0.03); }
+  }
+  const paper = (w, h, colour, c, small) => {
+    const r = relief(w, h, small ? 256 : c.weave === 'knit' ? 1024 : 512), d = dye(w, h, small ? 512 : 1024, colour, c.grain, THREADS[c.weave]);
+    surface(r, w, h, c);
+    return [d, r];
+  };
+
   /* Folds that run from under each arm, and those a loose hem makes. `half` is the width of front or back. */
-  function hang(r, half, h, seed, strong) {
-    const next = steady(seed), pit = h * 0.66;
+  function hang(r, half, h, seed, c) {
+    const next = steady(seed), pit = h * 0.66, strong = c.fold, wide = c.wide;
     [0, half].forEach((x, back) => {
       [[1, 0], [half - 1, 1]].forEach(([from, right]) => {
         const to = d => x + (right ? half - d : d);
-        r.fold(to(1.5), pit + 3, to(15 + next() * 4), pit - 13 - next() * 4, 1.5, 0.42 * strong, right ? -1.5 : 1.5);
-        r.fold(to(1), pit - 3, to(12 + next() * 4), pit - 22, 1.7, 0.34 * strong, right ? -1.5 : 1.5);
-        r.fold(to(4), pit + 9, to(13), pit - 1, 1.2, 0.26 * strong, right ? 1 : -1);
-        r.fold(to(1), pit - 12, to(9), h * 0.2, 1.8, 0.28 * strong, right ? -1 : 1);
+        r.fold(to(1.5), pit + 3, to(15 + next() * 4), pit - 13 - next() * 4, 1.5 * wide, 0.42 * strong, right ? -1.5 : 1.5);
+        r.fold(to(1), pit - 3, to(12 + next() * 4), pit - 22, 1.7 * wide, 0.34 * strong, right ? -1.5 : 1.5);
+        r.fold(to(4), pit + 9, to(13), pit - 1, 1.2 * wide, 0.26 * strong, right ? 1 : -1);
+        r.fold(to(1), pit - 12, to(9), h * 0.2, 1.8 * wide, 0.28 * strong, right ? -1 : 1);
       });
-      for (let i = 0; i < 6; i++) { const a = x + half * (0.1 + 0.16 * i + 0.05 * next()); r.fold(a, -6, a + (next() - 0.5) * 7, h * (0.28 + 0.2 * next()), 1.5 + next(), (0.24 + 0.2 * next()) * strong, (next() - 0.5) * 3); }
-      if (back) for (let i = 0; i < 4; i++) { const y = h * (0.3 + i * 0.05); r.fold(x + half * 0.22 + next() * 4, y, x + half * 0.78 - next() * 4, y + (next() - 0.5) * 3, 1, 0.28 * strong, -1.5 - next() * 1.5); }
+      for (let i = 0; i < 6; i++) { const a = x + half * (0.1 + 0.16 * i + 0.05 * next()); r.fold(a, -6, a + (next() - 0.5) * 7, h * (0.28 + 0.2 * next()), (1.5 + next()) * wide, (0.24 + 0.2 * next()) * strong, (next() - 0.5) * 3); }
+      if (back) for (let i = 0; i < 4; i++) { const y = h * (0.3 + i * 0.05); r.fold(x + half * 0.22 + next() * 4, y, x + half * 0.78 - next() * 4, y + (next() - 0.5) * 3, 1 * wide, 0.28 * strong, -1.5 - next() * 1.5); }
     });
+    creases(r, half * 2, h, seed + 1, c);
   }
+  /* Linen is never quite smooth: many short creases in every direction. */
+  function creases(r, w, h, seed, c) {
+    if (!c.creased) return;
+    const next = steady(seed);
+    for (let i = 0; i < w * h / 60; i++) { const x = next() * w, y = next() * h, a = next() * Math.PI, l = 3 + next() * 6; r.fold(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.35 + next() * 0.3, (next() - 0.35) * 0.14, next() * 2 - 1); }
+  }
+  const sideSeams = (c, r, w, h, strength) => [0, w / 2, w].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + strength); r.seam(x, 0, x, h, 0.3, 0.08); });
+  const stitched = (c, r, w, y, gap) => [y, y + gap].forEach(v => { r.seam(0, v, w, v, 0.22, 0.055); c.line([[0, v], [w, v]], 0.13, DARK + '.22)', [0.35, 0.18]); });
+  /* Ribbing at the hem and the cuffs of knitted clothes */
+  const ribs = (c, r, w, y0, y1, step) => { for (let x = step / 2; x < w; x += step) { r.seam(x, y0, x, y1, step * 0.24, step * 0.13); c.line([[x, y0], [x, y1]], step * 0.3, DARK + '.13)'); } c.line([[0, y1], [w, y1]], 0.3, DARK + '.2)'); r.seam(0, y1, w, y1, 0.4, 0.14); };
+
+  /* Creases of a long sleeve: round the elbow, and running down to the wrist. */
+  function elbow(r, h, c) {
+    const next = steady(31), at = h / 2, strong = c.fold / 1.15, wide = c.wide;
+    for (let i = 0; i < 6; i++) { const y = at - 9 + i * 3.6, left = i % 2; r.fold(left ? 0 : 15, y, left ? 23 : 38, y + (left ? 5 : -5) + next() * 2, 1.35 * wide, (0.3 + next() * 0.14) * strong, 1.5 - next() * 3); }
+    for (let i = 0; i < 6; i++) { const x = 3 + i * 6; r.fold(x, 5, x + next() * 6 - 3, 17 + next() * 6, 0.9 * wide, (0.24 + next() * 0.14) * strong, next() * 2 - 1); r.fold(x + 2, h - 18, x + next() * 8 - 4, h - 2, 1.3 * wide, (0.2 + next() * 0.14) * strong, next() * 2 - 1); }
+    creases(r, 38, h, 33, c);
+  }
+  const longSleeve = (colour, cloth, h, ribbed) => {
+    const w = 38, [c, r] = paper(w, h, colour, cloth, true);
+    elbow(r, h, cloth);
+    c.line([[0, 0], [0, h]], 0.5, DARK + '.2)'); c.line([[w, 0], [w, h]], 0.5, DARK + '.2)');
+    if (ribbed) ribs(c, r, w, 0, 6, 1);
+    return [c, r];
+  };
+  const shortSleeve = (colour, cloth) => {
+    const w = 38, h = 24, [c, r] = paper(w, h, colour, cloth, true), next = steady(5);
+    for (let i = 0; i < 7; i++) { const x = 2 + i * 5.4; r.fold(x, 1 + next() * 4, x + 5 - next() * 10, 15 + next() * 6, 1.1 * cloth.wide, (0.2 + next() * 0.16) * cloth.fold, next() * 2 - 1); }
+    creases(r, w, h, 35, cloth);
+    stitched(c, r, w, 1.8, 0.6);
+    return [c, r];
+  };
+  const sleeve = (colour, cloth, long, h) => long ? longSleeve(colour, cloth, h) : shortSleeve(colour, cloth);
+  const plainTop = (colour, cloth, h) => {
+    const w = 108, [c, r] = paper(w, h, colour, cloth);
+    hang(r, 54, h, 11, cloth); stitched(c, r, w, 2.2, 0.7);
+    [0, 54, 108].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + '.16)'); r.seam(x, 0, x, h, 0.3, 0.07); });
+    return [c, r];
+  };
+  /* One leg after another: front left, front right, back left, back right. */
+  const legs = (colour, cloth, h, draw) => {
+    const p = 28, w = p * 4, [c, r] = paper(w, h, colour, cloth), next = steady(53), wide = cloth.wide, k = cloth.fold;
+    for (let i = 0; i < 4; i++) {
+      const x = p * i, back = i > 1;
+      c.line([[x, 0], [x, h]], 0.6, DARK + '.28)'); c.line([[x + p, 0], [x + p, h]], 0.45, DARK + '.28)'); r.seam(x, 0, x, h, 0.35, 0.1); r.seam(x + p, 0, x + p, h, 0.35, 0.1);
+      draw(c, r, x, back, i, next, p, wide, k);
+    }
+    creases(r, w, h, 57, cloth);
+    return [c, r];
+  };
+  /* long folds that fall from the seat, and a few across the back of the knee */
+  const legFolds = (r, x, h, back, next, p, wide, k) => {
+    for (let i = 0; i < 4; i++) { const a = x + 4 + i * 6.5 + next() * 2; r.fold(a, -4, a + (next() - 0.5) * 4, h * (0.42 + 0.25 * next()), (1.4 + next()) * wide, (0.2 + 0.14 * next()) * k, (next() - 0.5) * 2); }
+    if (back) for (let i = 0; i < 3; i++) { const y = h * 0.42 + i * 3.2; r.fold(x + 3, y, x + p - 4, y + next() * 4 - 2, 1 * wide, 0.22 * k, 1.4 - next() * 2.8); }
+    else for (let i = 0; i < 3; i++) r.fold(x + p - 1, h * 0.76 + i * 1.5, x + 6 + next() * 4, h * 0.73 + i * 5, 1 * wide, 0.22 * k, 1.2);
+  };
+
   const DRAW = {
-    tee: {
-      body(colour) {
-        const w = 108, h = 72, r = relief(w, h, 512), c = dye(w, h, 1024, colour, 0.055);
-        hang(r, 54, h, 11, 1);
-        r.seam(0, 2.2, w, 2.2, 0.22, 0.06); r.seam(0, 2.9, w, 2.9, 0.22, 0.05);
-        [2.2, 2.9].forEach(y => c.line([[0, y], [w, y]], 0.13, DARK + '.22)', [0.35, 0.18]));
-        [0, 54, 108].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + '.16)'); r.seam(x, 0, x, h, 0.3, 0.07); });
+    tee: { body: (colour, cloth) => plainTop(colour, cloth, 72), sleeve },
+    longtee: { body: (colour, cloth) => plainTop(colour, cloth, 72), sleeve },
+    vest: { body: (colour, cloth) => plainTop(colour, cloth, 72) },
+    sweater: {
+      body(colour, cloth) {
+        const w = 108, h = 70, [c, r] = paper(w, h, colour, cloth);
+        hang(r, 54, h, 17, cloth); ribs(c, r, w, 0, 6.5, 1.15);
+        sideSeams(c, r, w, h, '.12)');
         return [c, r];
       },
-      sleeve(colour) {
-        const w = 38, h = 24, r = relief(w, h, 256), c = dye(w, h, 512, colour, 0.055), next = steady(5);
-        for (let i = 0; i < 7; i++) { const x = 2 + i * 5.4; r.fold(x, 1 + next() * 4, x + 5 - next() * 10, 15 + next() * 6, 1.1, 0.2 + next() * 0.16, next() * 2 - 1); }
-        [1.8, 2.4].forEach(y => { c.line([[0, y], [w, y]], 0.13, DARK + '.22)', [0.35, 0.18]); r.seam(0, y, w, y, 0.2, 0.05); });
-        return [c, r];
-      }
+      sleeve: (colour, cloth, long, h) => long ? longSleeve(colour, cloth, h, true) : shortSleeve(colour, cloth)
     },
-    oxford: {
-      body(colour) {
-        const w = 108, h = 76, r = relief(w, h, 512), c = dye(w, h, 1024, colour, 0.05, (x, y) => ((x >> 1) + (y >> 1)) % 2 ? 0.022 : -0.022);
-        hang(r, 54, h, 23, 1.15);
-        [1].forEach(y => { c.line([[0, y], [w, y]], 0.12, DARK + '.2)', [0.3, 0.15]); });
-        [0, 54, 108].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + '.2)'); r.seam(x, 0, x, h, 0.3, 0.08); });
+    jacket: {
+      body(colour, cloth) {
+        const w = 112, h = 74, [c, r] = paper(w, h, colour, cloth);
+        hang(r, 56, h, 29, cloth); stitched(c, r, w, 3.4, 0.5); sideSeams(c, r, w, h, '.26)');
+        /* a slanted pocket on each side, and a seam across the shoulders */
+        [[8, 14], [48, 42]].forEach(([a, b]) => { const q = [[a, 13], [b, 28]]; c.line(q, 1.5, DARK + '.14)'); c.line(q, 0.34, DARK + '.5)'); r.seam(...q[0], ...q[1], 0.5, 0.24); });
+        c.line([[56, 62], [112, 62]], 0.32, DARK + '.3)'); r.seam(56, 62, 112, 62, 0.35, 0.12);
+        [[4, 60, 52, 60]].forEach(q => { c.line([[q[0], q[1]], [q[2], q[3]]], 0.26, DARK + '.2)'); r.seam(...q, 0.3, 0.1); });
+        return [c, r];
+      },
+      sleeve: (colour, cloth, long, h) => { const s = longSleeve(colour, cloth, h); if (long) stitched(s[0], s[1], 38, 3, 0.5); return s; }
+    },
+    shirt: {
+      body(colour, cloth) {
+        const w = 108, h = 76, [c, r] = paper(w, h, colour, cloth);
+        hang(r, 54, h, 23, cloth);
+        c.line([[0, 1], [w, 1]], 0.12, DARK + '.2)', [0.3, 0.15]);
+        sideSeams(c, r, w, h, '.2)');
         /* pocket on the wearer's left */
         const p = [[34, 58], [34, 47], [39.5, 44.8], [45, 47], [45, 58]];
         c.line(p.concat([[34, 58]]), 0.32, DARK + '.24)'); c.line([[34, 56], [45, 56]], 0.12, DARK + '.24)', [0.3, 0.15]);
@@ -120,38 +208,70 @@
         [79.4, 82.6].forEach(x => { c.line([[x, 64], [x, 40]], 0.2, DARK + '.14)'); r.fold(x, 64, x, 22, 0.7, 0.22, 0); });
         return [c, r];
       },
-      sleeve(colour) {
-        const w = 38, h = 62, r = relief(w, h, 256), c = dye(w, h, 512, colour, 0.05, (x, y) => ((x >> 1) + (y >> 1)) % 2 ? 0.022 : -0.022), next = steady(31);
-        const elbow = 31;
-        for (let i = 0; i < 6; i++) { const y = elbow - 9 + i * 3.6, left = i % 2; r.fold(left ? 0 : 15, y, left ? 23 : 38, y + (left ? 5 : -5) + next() * 2, 1.35, 0.3 + next() * 0.14, 1.5 - next() * 3); }
-        for (let i = 0; i < 6; i++) { const x = 3 + i * 6; r.fold(x, 5, x + next() * 6 - 3, 17 + next() * 6, 0.9, 0.24 + next() * 0.14, next() * 2 - 1); r.fold(x + 2, 44, x + next() * 8 - 4, 60, 1.3, 0.2 + next() * 0.14, next() * 2 - 1); }
-        c.line([[0, 0], [0, h]], 0.5, DARK + '.2)'); c.line([[w, 0], [w, h]], 0.5, DARK + '.2)');
-        return [c, r];
-      }
+      sleeve
     },
     dress: {
-      body(colour) {
-        const w = 104, h = 98, r = relief(w, h, 512), c = dye(w, h, 1024, colour, 0.045), next = steady(41);
+      body(colour, cloth) {
+        const w = 104, h = 98, [c, r] = paper(w, h, colour, cloth), next = steady(41), k = cloth.fold, wide = cloth.wide;
         [0, 52].forEach((x, back) => {
-          for (let i = 0; i < 7; i++) { const a = x + 4 + i * 7.3 + next() * 2; r.fold(a, -14, a + (next() - 0.5) * 5, 34 + next() * 18, 1.9 + next(), 0.36 + next() * 0.3, (next() - 0.5) * 3); }
-          [[1, 1], [51, -1]].forEach(([from, way]) => { r.fold(x + from, 73, x + from + way * 13, 66, 1.4, 0.26, 1.2 * way); r.fold(x + from, 58, x + from + way * 15, 53, 1.2, 0.24, -1 * way); r.fold(x + from, 54, x + from + way * 12, 47, 1.2, 0.2, -1 * way); });
+          for (let i = 0; i < 7; i++) { const a = x + 4 + i * 7.3 + next() * 2; r.fold(a, -14, a + (next() - 0.5) * 5, 34 + next() * 18, (1.9 + next()) * wide, (0.36 + next() * 0.3) * k, (next() - 0.5) * 3); }
+          [[1, 1], [51, -1]].forEach(([from, way]) => { r.fold(x + from, 73, x + from + way * 13, 66, 1.4 * wide, 0.26 * k, 1.2 * way); r.fold(x + from, 58, x + from + way * 15, 53, 1.2 * wide, 0.24 * k, -1 * way); r.fold(x + from, 54, x + from + way * 12, 47, 1.2 * wide, 0.2 * k, -1 * way); });
           /* darts at the waist */
           [17, 35].forEach(a => { c.line([[x + a, 46], [x + a, 66]], 0.2, DARK + '.22)'); r.seam(x + a, 46, x + a, 66, 0.28, 0.09); });
           if (back) { c.line([[x + 26, 98], [x + 26, 42]], 0.28, DARK + '.3)'); r.seam(x + 26, 98, x + 26, 42, 0.3, 0.1); }
         });
-        [0, 52, 104].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + '.2)'); r.seam(x, 0, x, h, 0.3, 0.08); });
+        sideSeams(c, r, w, h, '.2)');
         c.line([[0, 2.6], [w, 2.6]], 0.13, DARK + '.24)', [0.35, 0.2]); r.seam(0, 2.6, w, 2.6, 0.24, 0.06);
+        creases(r, w, h, 43, cloth);
+        return [c, r];
+      },
+      sleeve
+    },
+    skirt: {
+      body(colour, cloth) {
+        const w = 108, h = 58, [c, r] = paper(w, h, colour, cloth), next = steady(47), k = cloth.fold, wide = cloth.wide;
+        [0, 54].forEach((x, back) => {
+          for (let i = 0; i < 7; i++) { const a = x + 5 + i * 7.2 + next() * 2; r.fold(a, -10, a + (next() - 0.5) * 4, h * (0.5 + next() * 0.3), (1.6 + next()) * wide, (0.24 + next() * 0.2) * k, (next() - 0.5) * 2.4); }
+          [17, 37].forEach(a => { c.line([[x + a, h], [x + a, h - 11]], 0.2, DARK + '.22)'); r.seam(x + a, h, x + a, h - 11, 0.28, 0.09); });
+          if (back) { c.line([[x + 27, h], [x + 27, h - 20]], 0.28, DARK + '.3)'); r.seam(x + 27, h, x + 27, h - 20, 0.3, 0.1); }
+        });
+        sideSeams(c, r, w, h, '.2)'); stitched(c, r, w, 2.4, 0.4); creases(r, w, h, 49, cloth);
         return [c, r];
       }
     },
+    trousers: {
+      body: (colour, cloth) => legs(colour, cloth, 104, (c, r, x, back, i, next, p, wide, k) => {
+        legFolds(r, x, 104, back, next, p, wide, k);
+        /* pressed crease down the middle of the leg, in cloth that holds one */
+        if (cloth.fold < 1.2 && cloth.stretch < 0.09 && !cloth.creased) { const m = x + p * 0.5; r.fold(m, -6, m, back ? 100 : 92, 0.45, 0.24, 0); c.line([[m, 0], [m, 88]], 0.16, LIGHT + '.10)'); c.line([[m + 0.25, 0], [m + 0.25, 88]], 0.16, DARK + '.10)'); }
+        if (!back) { const q = [[x + 9, 104], [x + 1, 87]]; c.line(q, 0.34, DARK + '.36)'); r.seam(...q[0], ...q[1], 0.35, 0.16); if (!i) c.line([[x + p - 3.4, 104], [x + p - 3.4, 92], [x + p - 3.2, 87, x + p - 0.4, 85.5]], 0.15, DARK + '.24)'); }
+        else { const q = [[x + 8, 90], [x + 21, 90.6]]; c.line(q, 0.4, DARK + '.42)'); r.seam(...q[0], ...q[1], 0.35, 0.18); c.line([[x + 14.5, 104], [x + 14.5, 94]], 0.2, DARK + '.24)'); }
+        c.line([[x, 3.6], [x + p, 3.6]], 0.12, DARK + '.12)');
+      })
+    },
+    leggings: {
+      body: (colour, cloth) => legs(colour, cloth, 100, (c, r, x, back, i, next, p, wide, k) => {
+        for (let n = 0; n < 4; n++) { const y = 3 + n * 2.6; r.fold(x + (n % 2 ? 2 : 6), y, x + (n % 2 ? 20 : 26), y + next() * 2 - 1, 0.7, 0.14 * k, 1 - next() * 2); }
+        for (let n = 0; n < 3; n++) { const y = 42 + n * 3; r.fold(x + 3, y, x + p - 4, y + next() * 3 - 1.5, 0.8, 0.18 * k, 1.2 - next() * 2.4); }
+        stitched(c, r, 112, 1.4, 0.5);
+      })
+    },
+    shorts: {
+      body: (colour, cloth) => legs(colour, cloth, 46, (c, r, x, back, i, next, p, wide, k) => {
+        for (let n = 0; n < 4; n++) { const a = x + 4 + n * 6.5 + next() * 2; r.fold(a, -3, a + (next() - 0.5) * 4, 20 + next() * 10, (1.2 + next()) * wide, (0.2 + 0.14 * next()) * k, (next() - 0.5) * 2); }
+        c.line([[x, 2.4], [x + p, 2.4]], 0.13, DARK + '.26)', [0.35, 0.2]); r.seam(x, 2.4, x + p, 2.4, 0.24, 0.08);
+        if (!back) { const q = [[x + 10, 46], [x + 1, 30]]; c.line(q, 0.34, DARK + '.36)'); r.seam(...q[0], ...q[1], 0.35, 0.16); if (!i) c.line([[x + p - 3.4, 46], [x + p - 3.4, 34], [x + p - 3.2, 29, x + p - 0.4, 27.5]], 0.15, DARK + '.24)'); }
+        else { const q = [[x + 7, 34], [x + 7, 21], [x + 20, 21], [x + 20, 34.5]]; c.line(q.concat([q[0]]), 0.3, DARK + '.3)'); for (let e = 0; e < 4; e++) r.seam(...q[e], ...q[(e + 1) % 4], 0.3, 0.13); }
+      })
+    },
     jeans: {
-      body(colour) {
-        const p = 28, w = p * 4, h = 104, top = 100, r = relief(w, h, 512), next = steady(53);
-        const c = dye(w, h, 1024, colour, 0.16, (x, y) => (x + y) % 4 < 2 ? 0.035 : -0.035), thread = 'rgba(214,212,204,.72)', dash = [0.42, 0.2];
+      body(colour, cloth) {
+        const p = 28, w = p * 4, h = 104, top = 100, next = steady(53), [c, r] = paper(w, h, colour, cloth);
+        const thread = 'rgba(214,212,204,.72)', dash = [0.42, 0.2];
         for (let i = 0; i < 4; i++) {
           const x = p * i, back = i > 1;
           /* worn lighter where denim rubs */
-          c.glow(x + p * 0.46, back ? 84 : 66, 11, back ? 15 : 24, 'rgba(178,198,228,', back ? '.2' : '.26'); if (!back) c.glow(x + p * 0.46, 42, 9, 12, 'rgba(178,198,228,', '.2');
+          if (cloth.weave === 'twill') c.glow(x + p * 0.46, back ? 84 : 66, 11, back ? 15 : 24, 'rgba(178,198,228,', back ? '.2' : '.26'); if (cloth.weave === 'twill' && !back) c.glow(x + p * 0.46, 42, 9, 12, 'rgba(178,198,228,', '.2');
           /* outer seam, inner seam, hem */
           c.line([[x, 0], [x, top]], 0.7, DARK + '.35)'); c.line([[x + p, 0], [x + p, top]], 0.5, DARK + '.35)'); r.seam(x, 0, x, h, 0.4, 0.14); r.seam(x + p, 0, x + p, h, 0.4, 0.12);
           c.line([[x + p - 0.7, 0], [x + p - 0.7, top]], 0.14, thread, dash);
@@ -184,22 +304,28 @@
     }
   };
 
-  const ready = new Map();
+  /* Pictures are kept, the ones used last at the end; when there are many, the oldest leave the graphics card. */
+  const ready = new Map(), MOST = 40;
+  function keep(key, make) {
+    const had = ready.get(key);
+    if (had) { ready.delete(key); ready.set(key, had); return had; }
+    const made = make();
+    ready.set(key, made);
+    if (ready.size > MOST) { const [old, x] = ready.entries().next().value; ready.delete(old); x.dispose(); }
+    return made;
+  }
   /* The material for one part of a garment. In the fit map the folds stay but the zone's colour shows. */
   WP.fabric = function (THREE, fabric, sharp) {
-    const key = [fabric.id, fabric.panel, fabric.painted, fabric.hard].join('/');
-    if (ready.has(key)) return ready.get(key);
-    const look = { vertexColors: true, roughness: fabric.hard ? 0.35 : fabric.id === 'jeans' ? 0.95 : 0.88, metalness: 0, side: THREE.DoubleSide };
-    const draw = DRAW[fabric.id] && DRAW[fabric.id][fabric.panel];
-    if (draw) {
-      const pics = fabric.id + '/' + fabric.panel;
-      if (!ready.has(pics)) ready.set(pics, draw(WP.garment(fabric.id).color).map(x => { const t = new THREE.CanvasTexture(x.picture()); t.anisotropy = sharp; return t; }));
-      const [map, normalMap] = ready.get(pics);
-      if (!fabric.painted) look.map = map;
-      look.normalMap = normalMap; look.normalScale = new THREE.Vector2(1, 1);
-    }
-    const mat = new THREE.MeshStandardMaterial(look);
-    ready.set(key, mat);
-    return mat;
+    const { kind, colour, painted, hard, panel, long } = fabric, cloth = WP.cloth(fabric.cloth), draw = !hard && (DRAW[kind] || DRAW.tee)[panel];
+    return keep(['cloth', kind, cloth.id, panel, painted || hard ? '' : colour, painted, hard, long].join('/'), () => {
+      const look = { vertexColors: true, roughness: hard ? 0.35 : cloth.rough, metalness: 0, side: THREE.DoubleSide };
+      if (draw) {
+        const both = [], drawn = () => (both.length ? both : both.push(...draw(colour, cloth, long, panel === 'sleeve' ? 62 : 0)), both);
+        const picture = (key, i) => keep(key, () => { const t = new THREE.CanvasTexture(drawn()[i].picture()); t.anisotropy = sharp; return t; });
+        if (!painted) look.map = picture(['dye', kind, cloth.id, panel, long, colour].join('/'), 0);
+        look.normalMap = picture(['folds', kind, cloth.id, panel, long].join('/'), 1); look.normalScale = new THREE.Vector2(1, 1);
+      }
+      return new THREE.MeshStandardMaterial(look);
+    });
   };
 })(window);

@@ -1,4 +1,4 @@
-const WP = require('../js/body.js'); require('../js/fit.js');
+const WP = require('../js/body.js'); require('../js/fit.js'); require('../js/clothes.js');
 const assert = require('assert');
 let worst = 0, fails = [];
 const signedVolume = p => { let v = 0; for (let i = 0; i < p.idx.length; i += 3) {

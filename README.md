@@ -24,6 +24,14 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   "Take everything off" can be undone. On a phone the figure stays at the top with a Save button and
   Turn, Bigger and Photo beside it. Bigger fills the screen with the figure, and the phone's Back
   button closes it (drag turns, two fingers zoom).
+  "Add your own clothes" takes any of twelve kinds of clothing with its own sizes: one item measured with
+  a tape (lying flat or all the way round, inch or cm), or a whole size chart pasted from a shop's page,
+  of the clothes or of the people they are for. Then you pick what it is made of, out of fourteen cloths
+  (`js/clothes.js`). The cloth decides how much room the garment needs, how far it can stretch, whether
+  spare cloth stands out (leather) or falls into folds (silk), and how it looks. Only the chest or waist
+  has to be filled in. What is left out is guessed for the picture, shown grey in Tight spots, and never
+  judged. Jackets and coats go over everything else. The clothes stay in the browser
+  (`wearperfect.own`), and a saved look carries its own copy.
   Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
   Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and
   downloads are behind "For shop staff" in the footer. "My looks" keeps saved outfits, each pictured
@@ -72,8 +80,12 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 - Retopology and weight-paint review. Separate sculpted models for each body type.
 - The figures and their clothes have not been tried on a real iPhone.
 - Cloth simulation and collision.
-- Real size charts. The ones in `js/fit.js` are generic samples, and the app says so. Replace them with a
-  shop's chart of the clothes themselves (measured flat, not body sizes).
+- Real size charts for the clothes that come with the app. The ones in `js/fit.js` are generic samples,
+  and the app says so. Replace them with a shop's chart of the clothes themselves (measured flat, not body
+  sizes). Until then a chart can be pasted under "Add your own clothes".
+- Added clothes are drawn from their kind, cloth, colour and sizes, not from a photo: no prints, hoods,
+  lapels, pleats or trims, and one neckline for each kind. The stretch and softness of each cloth are typical
+  values, not measured on real fabric.
 - In the app: other languages (the words are English only), LOD switching, mesh and texture compression, device detection.
 - Garment morph targets. Drive them from size and stretch, never from the body's morph weights,
   or garments would grow to fit, which breaks the "never auto-enlarge" requirement.

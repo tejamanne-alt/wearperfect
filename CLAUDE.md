@@ -23,7 +23,8 @@ The automated checks do not judge how the figure looks.
 |---|---|
 | `js/body.js` | Body types (`ROWS`), measurement ranges, proportion rules, code-drawn mannequins |
 | `js/figure.js` | Reshapes the two real figures to any body type or slider value |
-| `js/fit.js` | Garment size charts and fit verdicts |
+| `js/fit.js` | Garment size charts, fit verdicts, and how spare cloth hangs |
+| `js/clothes.js` | Cloths, kinds of clothing, and clothes people add: checking, guessing, reading a pasted chart |
 | `js/tailor.js` | Cuts the clothes for the real figures: shape, collars, cuffs, bands, buttons |
 | `js/fabric.js` | Draws the cloth: weave, folds, seams, pockets |
 | `js/scene.js` | three.js stage, garments on the figure, measuring tape |
@@ -45,6 +46,15 @@ and cut along drawn lines (`js/tailor.js`). Below the chest or the thigh it is a
 well inside the clothes is not drawn (`WP.tucked`), so it cannot show through. If a garment is too
 small, the front stands open by the centimetres that are missing. The code-drawn mannequins still use
 the simple shapes in `js/fit.js`.
+
+`kind` says how a garment is cut, `cloth` how it behaves; both are data in `js/clothes.js`. Room needed is the
+kind's room, less for stretch, more for thick cloth (`WP.roomFor`). Spare cloth is shared between the outline
+and the folds by softness (`WP.hang`), and `useUp` then makes the folds just deep enough, so the cloth drawn
+always equals the chart. Worn order is bottom, top or dress, then `outer`: each layer gets the outline of the
+one inside it, and `WP.underneath` leaves out what is covered.
+
+A garment someone adds is a plain record (`g.own`) that goes through `WP.cleanSpec` every time it is read, because
+it may come from storage or a shared look. Its `guessed` measurements are drawn but never judged.
 
 ## How the screen works
 `render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
@@ -83,7 +93,7 @@ After changing body type values in `js/body.js`, regenerate the seed file:
 - This repository is public. Never commit keys, tokens or personal details.
 - Garments never enlarge to fit a body. A shortfall under 1 cm reads "A bit tight".
 
-## State at handoff (30 December 2026)
+## State at handoff (31 December 2026)
 Logic checks, the browser walk-through and the database checks pass. Every body type gets a size
 in every garment and recommends itself from its own height and weight. All figures are drawn at
 one scale (`FRAME_HEIGHT` in `js/scene.js`), so height differences show. Not yet tried on a real
@@ -95,7 +105,8 @@ Photo works everywhere: phones open the share sheet (Save Image), computers down
 
 ## Known issues
 - After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
-  moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step.
+  moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step. With a jacket over a shirt
+  and trousers the cutting takes about 0.4 s.
 
 ## Online
 https://wearperfect.vercel.app is the Vercel project `wearperfect` (team `astralumen`). It is NOT linked to
