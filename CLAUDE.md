@@ -130,7 +130,9 @@ in every garment and recommends itself from its own height and weight. All figur
 one scale (`FRAME_HEIGHT` in `js/scene.js`), so height differences show. Not yet tried on a real
 iPhone, though that is what the owner mostly uses.
 
-The owner also has a private copy hosted as a Claude artifact. Changes here do not reach it.
+The owner also has a private copy hosted as a Claude artifact, last brought up to date on 1 January 2027 (`fe7cfac`). Changes
+here do not reach it by themselves: publish `index.html`, `css`, `fonts`, `js` and `models` over it, when the owner asks. Shop links
+cannot be read there, and clothes someone adds last until the page is closed unless they are in a saved look.
 Outside that host, saved looks stay in the browser and the shared staff library is unavailable.
 Photo works everywhere: phones open the share sheet (Save Image), computers download the picture.
 
