@@ -20,6 +20,7 @@ const cloths = [['80% Cotton 20% Polyester', 'shirt', 'cotton'], ['100% Linen', 
 cloths.forEach(([t, k, c]) => assert.strictEqual(WP.clothFrom(t, k, ''), c, t + ' ' + k));
 assert.strictEqual(WP.readProduct({ title: 'Shirt' }).cloth, undefined, 'what nobody says is left open'); assert.strictEqual(WP.readProduct({ title: 'Shirt' }).color, undefined); assert.strictEqual(WP.colourIn('Available in red, blue and green'), null, 'a list of colours is no answer'); assert.strictEqual(WP.colourIn('Navy Blue').name, 'navy blue');
 assert.strictEqual(WP.readProduct({ title: 'Linen Shirt', details: [['Sleeve', 'Half Sleeve']] }).short, true); assert.strictEqual(WP.readProduct({ title: 'Linen Shirt', details: [['Sleeve', 'Full Sleeve']] }).short, undefined);
+assert.strictEqual(WP.readProduct({ title: 'The Resort Shirt' }).short, true); assert.strictEqual(WP.readProduct({ title: 'Resort Shirt with Full Sleeves' }).short, undefined);
 const pasted = WP.readProduct({ text: 'LUMO\nWomen Floral Wrap Dress\n₹1,299\nMaterial & Care\n100% Viscose\nMachine wash\nColour: Pink' }); assert.deepStrictEqual([pasted.kind, pasted.cloth, pasted.said.color, pasted.person], ['dress', 'viscose', 'pink', 'female']);
 assert(pasted.name.length <= 24); for (const junk of [null, {}, { title: 5 }, { details: 'x', lines: null }, { text: '<b>'.repeat(9000) }]) WP.readProduct(junk);
 assert.strictEqual(WP.priceWords({ amount: 1199, coin: 'INR' }), '₹1,199'); assert.strictEqual(WP.priceWords(null), ''); assert.strictEqual(WP.priceWords({ amount: 20, coin: 'XX' }), '20');

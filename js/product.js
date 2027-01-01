@@ -135,7 +135,8 @@
     if (k) {
       out.kind = k.id === 'tee' ? bare ? 'vest' : full ? 'longtee' : 'tee' : k.id; out.said.kind = k.word;
       if (out.kind === 'shirt' && bare) out.kind = 'vest';
-      if (short && ['shirt', 'kurta', 'dress', 'sweater'].includes(out.kind)) out.short = true;
+      const beach = out.kind === 'shirt' && !full && !bare && /\b(camp|resort|bowling|hawaiian|aloha|cuban)\b/i.test(title);   /* these have short sleeves */
+      if ((short || beach) && ['shirt', 'kurta', 'dress', 'sweater'].includes(out.kind)) out.short = true;
     } else if (OTHER.test(title.toLowerCase())) out.cannot = OTHER.exec(title.toLowerCase())[0];
     const made = [f.material, find(/fabric|material|composition|content|cloth/i)].filter(Boolean).join(', '), mixed = [made].concat([f.about, text, (f.lines || []).join('. ')].filter(t => t && Object.keys(WP.mixOf(t)).length)).filter(Boolean);
     /* a mix in per cent says more than one word such as "Cotton blend" */

@@ -76,16 +76,37 @@ const isChart = rows => rows.length > 1 && rows.slice(1).filter(r => r.slice(1).
 const list = v => Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
 const named = v => list(v).map(x => typeof x === 'object' && x ? x.name || x.value || '' : x).filter(x => typeof x === 'string' || typeof x === 'number').join(', ');
 function products(blocks) {
-  const found = []; let seen = 0;
+  const found = [], known = {}; let seen = 0;
   const walk = (x, deep) => {
     if (!x || typeof x !== 'object' || deep > 6 || ++seen > 5000) return;
     if (Array.isArray(x)) return x.forEach(y => walk(y, deep + 1));
+    if (typeof x['@id'] === 'string' && typeof x.name === 'string') known[' ' + x['@id']] = x.name;
     const kind = list(x['@type']).map(t => String(t).replace(/^.*[/#]/, ''));
     if (kind.includes('Product') || kind.includes('ProductGroup')) return void found.push(Object.assign({ group: kind.includes('ProductGroup') }, x));
     ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'item'].forEach(k => walk(x[k], deep + 1));
   };
   blocks.forEach(text => { let d; try { d = JSON.parse(text.trim().replace(/^<!--|-->$/g, '').replace(/[\u0000-\u001f]+/g, ' ')); } catch (e) { return; } walk(d, 0); });
+  /* a brand may be only a pointer to where its name is */
+  found.forEach(p => { const b = p.brand; if (b && typeof b === 'object' && !named(b) && known[' ' + b['@id']]) p.brand = known[' ' + b['@id']]; });
   return found;
+}
+/* Shops often name each size only in the variant: "River Tee - XS", "River Tee - Blue / M". */
+const A_SIZE = /^(?:\d{0,2}x{0,5}[sl]|m|\d{1,2}x|x{0,3}-?(?:small|large)|medium|(?:one|free)[ -]?size|(?:(?:us|uk|eu|w)\s?)?\d{1,3}(?:\s?[x/]\s?\d{2})?)$/i;
+function sizesInNames(kinds, title) {
+  const ends = kinds.map(v => typeof v.name === 'string' ? tidy(v.name, 300) : '').map(n => (title && n.startsWith(title) ? n.slice(title.length) : n.slice(Math.max(n.lastIndexOf(' - '), n.lastIndexOf(' | ')) + 2)).replace(/^[\s|:-]+/, ''));
+  const found = ends.map(e => e.split(/\s+\/\s+|,\s*/).find(x => A_SIZE.test(x.trim())));
+  return found.length && found.every(Boolean) ? found : [];
+}
+/* The shop's own list of photos, in a script: taken only when it also holds the photo we already know. */
+function photoList(script, known) {
+  const out = []; let at = 0;
+  for (let n = 0; n < 40; n++) {
+    const m = /\\{0,3}"(?:images|media)\\{0,3}"\s*:\s*\[/g; m.lastIndex = at; const hit = m.exec(script); if (!hit) break;
+    at = hit.index + hit[0].length; const end = script.indexOf(']', at); if (end < 0 || end - at > 30000) continue;
+    const urls = (script.slice(at, end).replace(/\\+u0026/gi, '&').replace(/\\+\//g, '/').match(/"(?:https?:)?\/\/[^"\\\s]{5,900}/g) || []).map(u => u.slice(1));
+    if (urls.some(u => known.some(k => u.includes(k)))) { urls.forEach(u => out.push({ url: u })); break; }
+  }
+  return out;
 }
 const pictureOf = v => list(v).flatMap(x => typeof x === 'string' ? [{ url: x }] : x && typeof x === 'object' ? list(x.url || x.contentUrl).filter(u => typeof u === 'string').map(u => ({ url: u, alt: x.caption || x.name })) : []);
 
@@ -96,7 +117,9 @@ function read(text, url) {
   const found = products(scripts.filter(s => /ld\+json/i.test(s.tag)).map(s => s.inside));
   /* A page may also describe other things people looked at: the one with this page's own address wins, or else the first. */
   const here = u => { try { return new URL(u, url).pathname === url.pathname; } catch (e) { return false; } };
-  const main = found.find(p => typeof p.url === 'string' && here(p.url)) || found.find(p => p.group) || found[0] || {};
+  const first = found.find(p => typeof p.url === 'string' && here(p.url)) || found.find(p => p.group) || found[0] || {};
+  /* it may be described twice, once alone and once with all its sizes */
+  const main = Object.assign({}, ...found.filter(p => p !== first && p.name && p.name === first.name), first); if (!list(main.hasVariant).length) delete main.hasVariant;
   const kinds = list(main.hasVariant).filter(v => v && typeof v === 'object'), wanted = url.searchParams.get('variant');
   const one = (wanted && kinds.find(v => JSON.stringify([v.url, v['@id'], v.offers]).slice(0, 4000).includes(wanted))) || kinds[0] || {}, say = key => main[key] !== undefined ? main[key] : one[key];
   const meta = {}, many = [];
@@ -121,8 +144,8 @@ function read(text, url) {
   pieces(body, bodyLow, 'dl', 20).forEach(d => d.inside.split(/<dt\b/i).slice(1, 30).forEach(x => { const [k, v] = ('<dt' + x).split(/<dd\b/i); if (v) add(words(k, 60), words('<dd' + v, 200)); }));
 
   /* Lines of the page that speak about the cloth, the fit or the person in the photo */
-  const about = tidy(words(plain(String(say('description') || meta['og:description'] || meta.description || '')), 3000), 1500), lines = [];
-  body.replace(BLOCK, '\n').split('\n').some(l => {
+  const about = tidy(words(plain(String(say('description') || meta['og:description'] || meta.description || '')), 3000), 1500), lines = [], from = Math.max(0, bodyLow.indexOf('<h1'));   /* above the product's name is only the menu */
+  body.slice(from).replace(/[\r\n]+/g, ' ').replace(BLOCK, '\n').split('\n').some(l => {
     if (l.length > 3000) return false;
     const text = words(l, 400);
     if (text.length > 7 && text.length < 200 && /cotton|linen|polyester|viscose|rayon|wool|silk|denim|elastane|spandex|lycra|nylon|fabric|material|\bfit\b|model|wearing|sleeve|collar|neck|\bgsm\b|machine wash|length/i.test(text) && !/cookie|sign in|log in|javascript|size (chart|guide)|deliver|return|shipping/i.test(text) && !lines.includes(text) && !about.includes(text)) lines.push(text);
@@ -131,7 +154,7 @@ function read(text, url) {
   lines.forEach(l => { const m = /^([A-Za-z][A-Za-z /&-]{1,28}?)\s*:\s*(.{1,150})$/.exec(l); if (m) add(m[1], m[2]); });
 
   /* Photos: the product's own, then those in the page that carry its name */
-  const title = tidy(say('name') || meta['og:title'] || (pieces(html, low, 'h1', 1)[0] || {}).inside || (pieces(html, low, 'title', 1)[0] || {}).inside || '', 400).replace(/<[^<>]*>/g, '').slice(0, 140).trim();
+  const title = tidy(main.name || meta['og:title'] || one.name || (pieces(html, low, 'h1', 1)[0] || {}).inside || (pieces(html, low, 'title', 1)[0] || {}).inside || '', 400).replace(/<[^<>]*>/g, '').slice(0, 140).trim();
   const photos = [], names = new Set(), short = title.toLowerCase().slice(0, 24), take = p => {
     let u; try { u = new URL(plain(p.url), url); } catch (e) { return; }
     if (u.protocol === 'http:') u.protocol = 'https:';
@@ -143,15 +166,17 @@ function read(text, url) {
   };
   pictureOf(main.image).concat(pictureOf(one.image)).forEach(take);
   many.forEach(take);
+  if (photos.length && photos.length < 4) { const known = photos.map(p => p.url.split(/[?#]/)[0].split('/').pop()).filter(n => n.length > 5); scripts.some(s => { const more = photoList(s.inside, known); more.forEach(take); return more.length; }); }
   if (short.length > 7) tags(body, bodyLow, 'img', 400).forEach(t => { const a = attributes(t), alt = (a.alt || a.title || '').toLowerCase(); if (alt.includes(short)) { const src = a['data-src'] || a.src || (a.srcset || '').split(/[\s,]/)[0]; if (src) take({ url: src, alt: a.alt }); } });
 
-  const sizes = [...new Set(kinds.map(v => named(v.size)).concat(named(say('size')).split(/\s*[,|]\s*/)).map(s => tidy(s, 16)).filter(Boolean))].slice(0, 30);
+  const sized = kinds.map(v => named(v.size)).some(Boolean) ? kinds.map(v => named(v.size)) : sizesInNames(kinds, tidy(main.name, 300));
+  const sizes = [...new Set(sized.concat(named(say('size')).split(/\s*[,|]\s*/)).map(s => tidy(s, 16)).filter(Boolean))].slice(0, 30);
   const audience = main.audience && typeof main.audience === 'object' ? list(main.audience)[0] : {};
   return {
     title, brand: tidy(named(say('brand')) || meta['product:brand'] || meta['og:brand'] || '', 60), shop: tidy(meta['og:site_name'] || '', 60),
     price: isFinite(amount) && amount > 0 ? { amount, coin: /^[A-Z]{3}$/.test(coin) ? coin : '' } : null,
     colour: tidy(named(say('color')) || meta['product:color'] || '', 60), material: tidy(named(say('material')) || meta['product:material'] || '', 160),
-    category: tidy(named(say('category')) || meta['product:category'] || '', 120), person: tidy(named((audience || {}).suggestedGender || (audience || {}).audienceType) || meta['product:gender'] || '', 40),
+    category: tidy(named(say('category')) || meta['product:category'] || '', 120), person: tidy(named((audience || {}).suggestedGender || (audience || {}).audienceType) || meta['product:gender'] || (/\bfor (?:men|women|boys|girls|kids)\b|\b(?:wo)?men['’]?s\b/i.exec(tidy(meta['og:title'], 300) + ' ' + tidy((pieces(html, low, 'title', 1)[0] || {}).inside, 300)) || [''])[0], 40),
     sizes, about, details, lines: lines.slice(0, 20), photos, charts
   };
 }
