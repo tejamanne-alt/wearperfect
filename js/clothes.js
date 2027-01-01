@@ -107,9 +107,9 @@
   };
 
   /* Fills in what is missing, going by the numbers there are: a garment two sizes up in the chest is two sizes up elsewhere. */
-  /* `short`: the shop says the sleeves are short, but not how long they are. */
+  /* `short`: the sleeves are short, but nobody said how long they are. `seen`: the length of a size M as a photo shows it. */
   const SHORT_SLEEVE = { male: 24, female: 20 };
-  WP.guessSizes = function (kindId, presentation, given, short) {
+  WP.guessSizes = function (kindId, presentation, given, short, seen) {
     const k = WP.kind(kindId), usual = presentation === 'female' ? k.f : k.m, out = {};
     const known = ['chest', 'waist', 'hip', 'thigh'].filter(z => given[z] !== undefined && usual[z]), steps = known.map(z => (given[z] - usual[z]) / k.step[z]);
     const n = steps.length ? steps.reduce((a, b) => a + b, 0) / steps.length : 0;
@@ -117,6 +117,10 @@
       if (given[z] !== undefined) out[z] = given[z];
       else if (usual[z] !== undefined) out[z] = +(usual[z] + clamp(n, -6, 12) * (k.step[z] || 0)).toFixed(1);
     });
+    if (given.length === undefined && usual.length) {
+      if (seen) out.length = +(out.length - usual.length + seen).toFixed(1);
+      else if (short && kindId === 'shirt') out.length = +(out.length - 4).toFixed(1);   /* made to hang out, so cut shorter */
+    }
     if (short && k.sleeve && given.sleeve === undefined) out.sleeve = SHORT_SLEEVE[presentation === 'female' ? 'female' : 'male'];
     else if (kindId === 'dress' && given.sleeve === undefined) { delete out.sleeve; delete out.bicep; }
     /* neighbours agree: a wide bottom edge widens the hips and the knee, never the other way round */
@@ -174,21 +178,21 @@
       return out[k.ask[0]] ? out : null;   /* the chest, or the waist of what is worn below: nothing can be said without it */
     }).filter(Boolean);
     if (!sizes.length && !spec.unsized) return null;
-    const photo = typeof spec.photo === 'string' && /^ph_[a-z0-9]{1,24}$/.test(spec.photo) ? spec.photo : null, shop = cleanShop(spec.shop);
+    const photo = typeof spec.photo === 'string' && /^ph_[a-z0-9]{1,24}$/.test(spec.photo) ? spec.photo : null, shop = cleanShop(spec.shop), at = k.slot !== 'bottom' && WP.placeOf(k.id, 'length'), seen = at && typeof spec.seen === 'number' && spec.seen >= at.min && spec.seen <= at.max ? Math.round(spec.seen) : 0;
     return Object.assign({ id: spec.id, kind: k.id, cloth: WP.CLOTHS.some(c => c.id === spec.cloth) ? spec.cloth : k.cloth, color: isColour(spec.color) ? spec.color : '#7c9cc4',
       name: String(spec.name || '').trim().slice(0, 24) || k.name, of: spec.of === 'body' ? 'body' : 'cloth', flat: !!spec.flat, person: spec.person === 'female' ? 'female' : 'male', sizes: spec.unsized ? [] : sizes },
-      spec.unsized ? { unsized: true } : null, spec.short && k.sleeve ? { short: true } : null, photo ? { photo } : null, shop ? { shop } : null);
+      spec.unsized ? { unsized: true } : null, spec.short && k.sleeve ? { short: true } : null, seen ? { seen } : null, photo ? { photo } : null, shop ? { shop } : null);
   };
   WP.makeGarment = function (dirty) {
     const spec = WP.cleanSpec(dirty);
     if (!spec) return null;
     const k = WP.kind(spec.kind), c = WP.cloth(spec.cloth), ease = WP.roomFor(k.id, c.id), chart = {}, guessed = new Set();
     const usual = spec.person === 'female' ? k.f : k.m;
-    if (spec.unsized) usualRows(k).forEach(({ i, name }) => { const row = {}; Object.keys(usual).forEach(z => { row[z] = +(usual[z] + i * (k.step[z] || 0)).toFixed(1); guessed.add(z); }); if (spec.short) row.sleeve = undefined; chart[name] = WP.guessSizes(k.id, spec.person, JSON.parse(JSON.stringify(row)), spec.short); });
+    if (spec.unsized) usualRows(k).forEach(({ i, name }) => { const row = {}; Object.keys(usual).forEach(z => { row[z] = +(usual[z] + i * (k.step[z] || 0)).toFixed(1); guessed.add(z); }); if (spec.short) row.sleeve = undefined; if (spec.short || spec.seen) row.length = undefined; chart[name] = WP.guessSizes(k.id, spec.person, JSON.parse(JSON.stringify(row)), spec.short, spec.seen); });
     spec.sizes.forEach(row => {
       const given = Object.assign({}, row); delete given.size;
       if (spec.of === 'body') Object.keys(given).forEach(z => { if (ease[z] && z !== 'bicep') given[z] = +(given[z] + lerp(ease[z][0], ease[z][1], 0.3)).toFixed(1); });
-      chart[row.size] = WP.guessSizes(k.id, spec.person, given, spec.short);
+      chart[row.size] = WP.guessSizes(k.id, spec.person, given, spec.short, spec.seen);
       Object.keys(chart[row.size]).forEach(z => { if (row[z] === undefined) guessed.add(z); });
     });
     const all = Object.values(chart), sleeve = !!k.sleeve && all.every(m => m.sleeve);

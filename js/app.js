@@ -481,7 +481,7 @@
   /* The fit answer sits on the picture, with one button that puts every item in its best size. */
   const offSize = () => wornList().some(w => { const best = bestOf(WP.garment(w.id)); return best && best.size !== w.size; });
   function answer() {
-    const busy = previewing || state.view === 'assets' || state.fit === 'tape' || !!state.guide || !!pairing();
+    const busy = (draft && draft.trial) || previewing || state.view === 'assets' || state.fit === 'tape' || !!state.guide || !!pairing();
     const box = $('verdict'), v = overall(), bar = $('answerbar'), units = $('units');
     /* while the tape is out, the choice of inch or centimetre takes the place of the answer */
     const tape = state.fit === 'tape' && state.view === 'studio' && !previewing && !state.guide && !pairing();
@@ -531,13 +531,14 @@
         stage.view.spread = 52; stage.view.height = Math.max(a.height, b.height);
         two.forEach(x => names.append(h('span', {}, x.name)));
       } else {
-        const body = WP.buildBody(s, pres, look).parts, same = JSON.stringify([t.code, pres, state.worn, state.fit, state.pref]);
+        const body = WP.buildBody(s, pres, look).parts, on = outfitNow(), same = JSON.stringify([t.code, pres, on, state.fit, state.pref]);
         let worn = [];
         if (moving && dressed && still && still.same === same) {
           stage.setBody(still.go.body(body)); worn = still.go.clothes(body);
           settle = setTimeout(update3d, 200);
         } else {
-          worn = dressed ? dress(s, state.meas, pres) : [];
+          worn = dressed ? dress(s, state.meas, pres, null, on) : [];
+          if (dressed && on !== state.worn) names.append(h('span', { id: 'trialName' }, 'Not saved yet'));
           const shown = WP.tucked(body, worn.covers), go = worn.length ? WP.follower(body, worn, shown) : null;
           still = go && { same, go };
           stage.setBody(shown);
@@ -550,7 +551,7 @@
       const small = matchMedia('(max-width:700px)').matches && !big;
       stage.view.unit = state.unit;
       /* The answer card sits to one side of the figure; only the names over a comparison need room above. */
-      if (!two) stage.view.head = small ? 6 : 30;
+      if (!two && !$('trialName')) stage.view.head = small ? 6 : 30;
       else stage.view.head = small ? 40 : 46;
       $('stage').classList.toggle('pairs', !!two);
       stage.view.ruler = (state.fit === 'tape' || state.guide === 'height') && !two;
@@ -620,7 +621,7 @@
     const extra = WP.accessory(id), item = extra || WP.garment(id);
     if (!stage) return gicon(item);
     if (!extra && waiting(state.presentation)) return blank();
-    const p = extra ? 'male' : state.presentation, key = state.theme + p + id + (item.own ? JSON.stringify(item.own) : '') + (item.photo && WP.PHOTOS.has(item.photo) ? '+' : '');
+    const p = extra ? 'male' : state.presentation, key = state.theme + p + id + (item.own ? JSON.stringify(item.own) : '') + (item.photo && WP.PHOTOS.has(item.photo) ? '+' + item.photo : '');
     if (!thumbs[key]) {
       const t = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = extra ? t.defaults : WP.onFigure(t, t.defaults);
       const size = !extra && (item.own ? (WP.recommendSize(item, t.defaults, p).best || { size: WP.sizesOf(item, p)[0] }).size : 'M');
@@ -795,15 +796,18 @@
   const DYES = [['#34383f', 'Black'], ['#f1f1ee', 'White'], ['#8d939b', 'Grey'], ['#35507a', 'Dark blue'], ['#5b8fd0', 'Blue'], ['#4f8a63', 'Green'], ['#c4483e', 'Red'], ['#dfa0b2', 'Pink'], ['#8c3b5e', 'Plum'], ['#cbbfb0', 'Stone'], ['#6f4f3c', 'Brown']];
   let draft = null;   /* the form being filled in; sizes in cm, all the way round */
   const newDraft = () => ({ id: null, kind: 'tee', cloth: 'jersey', ownCloth: false, color: '#5b8fd0', name: '', flat: true, many: false, of: 'cloth', size: '', vals: {}, text: '', asIs: false, said: {}, more: false, at: null, unsized: false, short: false, person: null,
-    link: '', site: '', reading: false, problem: null, shop: null, told: null, from: {}, mine: {}, words: '', sold: [], pics: [], sides: {}, side: 'front', photo: null, newPhoto: false, looking: false, picked: false, factsOpen: false });
+    link: '', site: '', reading: false, problem: null, shop: null, told: null, from: {}, mine: {}, words: '', sold: [], pics: [], sides: {}, side: 'front', photo: null, seen: null, cut: null, trial: null, newPhoto: false, looking: false, picked: false, factsOpen: false });
   const openForm = d => { draft = d; state.guide = null; state.comparing = false; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
-  const closeForm = () => { draft = null; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
+  const endTrial = d => { if (!d) return; if (d.cut) WP.PHOTOS.delete(d.cut.id); WP.OWN = WP.OWN.filter(g => g.id !== TRIAL); d.cut = d.trial = null; };
+  const closeForm = () => { endTrial(draft); draft = null; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
+  const TRIAL = 'own_trial';
   const placesOf = kind => WP.kind(kind).ask.concat(WP.kind(kind).more);
   /* What one box holds: half the way round when the garment lies flat, in the chosen unit. */
   const boxScale = key => (state.unit === 'in' ? IN : 1) * (draft.flat && draft.of === 'cloth' && WP.PLACES[key].girth ? 2 : 1);
   const boxValue = (key, v) => v === undefined ? '' : String(Math.round(v / boxScale(key) * 100) / 100);
   function editOwn(g) {
-    const s = g.own, d = Object.assign(newDraft(), { id: s.id, kind: s.kind, cloth: s.cloth, ownCloth: true, color: s.color, name: s.name === WP.kind(s.kind).name ? '' : s.name, flat: !!s.flat, of: s.of, many: s.sizes.length > 1 || s.of === 'body', unsized: !!s.unsized, short: !!s.short, person: s.unsized || s.shop ? s.person : null, shop: s.shop || null, photo: s.photo || null });
+    const s = g.own, d = Object.assign(newDraft(), { id: s.id, kind: s.kind, cloth: s.cloth, ownCloth: true, color: s.color, name: s.name === WP.kind(s.kind).name ? '' : s.name, flat: !!s.flat, of: s.of, many: s.sizes.length > 1 || s.of === 'body', unsized: !!s.unsized, short: !!s.short, seen: s.seen || null, person: s.unsized || s.shop ? s.person : null, shop: s.shop || null, photo: s.photo || null });
+    d.mine.short = true;   /* settled when it was added */
     draft = d;
     if (s.photo) WP.photoSides(s.photo).then(sides => {
       if (draft !== d || d.newPhoto) return;
@@ -820,7 +824,7 @@
   /* The pasted chart as it stands, and in cm and all the way round; null when nothing could be read. */
   function readList() {
     const got = WP.readChart(draft.text, draft.kind, state.unit);
-    return got && Object.assign(WP.fromChart(got, draft.kind, state.presentation, { unit: state.unit, flat: draft.flat, of: draft.of, asIs: draft.asIs, short: draft.said.short === undefined && draft.short ? true : draft.said.short }), { written: got.rows, lost: got.lost });
+    return got && Object.assign(WP.fromChart(got, draft.kind, state.presentation, { unit: state.unit, flat: draft.flat, of: draft.of, asIs: draft.asIs, short: draft.said.short === undefined && draft.short && draft.from.short !== 'guess' ? true : draft.said.short }), { written: got.rows, lost: got.lost });
   }
   const placeName = key => WP.placeOf(draft.kind, key).name.toLowerCase();
   /* What only the person can answer about the list, or null. */
@@ -878,7 +882,7 @@
     for (const r of rows) for (const key of Object.keys(r)) if (key !== 'size' && wrongSize(draft.kind, key, r[key])) return complain(key, r[key], r.size, !!list && list.other.includes(key));
     const some = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sides = sidesOf(draft), filmed = draft.newPhoto && Object.keys(sides).length > 0, made = filmed ? WP.makePhoto(draft.kind, sides) : null, photo = made ? 'ph_' + some() : draft.newPhoto ? null : draft.photo;
     if (filmed && !made) { $('photos').scrollIntoView({ block: 'start' }); return toast('The dots on the photo are too close together.'); }
-    const spec = { id: draft.id || 'own_' + some(), kind: draft.kind, cloth: draft.cloth, color: made ? made.colour : draft.color, name: draft.name, of: draft.many ? draft.of : 'cloth', flat: draft.flat, person: draft.person || state.presentation, sizes: rows, unsized: draft.unsized, short: draft.short, photo, shop: draft.shop };
+    const spec = { id: draft.id || 'own_' + some(), kind: draft.kind, cloth: draft.cloth, color: made ? made.colour : draft.color, name: draft.name, of: draft.many ? draft.of : 'cloth', flat: draft.flat, person: draft.person || state.presentation, sizes: rows, unsized: draft.unsized, short: draft.short, seen: draft.seen, photo, shop: draft.shop };
     if (made) WP.keepPhoto(photo, made, sides).then(ok => { if (!ok) toast('This browser cannot keep the photos, so they last until you close the page.'); });
     const old = draft.id && wornAs(draft.id), g = shelve(spec);
     if (!g) return toast('These sizes could not be used. Please check them.');
@@ -901,11 +905,12 @@
   }
   function sizeBoxes() {
     const k = WP.kind(draft.kind), usual = WP.usualFor(draft.kind, draft.cloth, state.presentation, state.meas), sketch = sketchOf(draft.kind), how = h('div', { class: 'how' });
+    if (draft.short && usual.sleeve) usual.sleeve = WP.guessSizes(draft.kind, state.presentation, {}, true).sleeve;
     const point = key => { draft.at = key; sketch.querySelectorAll('[data-line]').forEach(g => g.classList.toggle('on', g.dataset.line === key)); how.replaceChildren(...howTo(key)); };
     const u = state.unit === 'in' ? 'inch' : 'cm';
     const box = key => h('label', {}, WP.placeOf(draft.kind, key).name + ' (' + u + ')', h('input', { type: 'number', inputmode: 'decimal', step: 'any', min: 0, id: 'c-' + key,
       placeholder: usual[key] === undefined ? '' : String(Math.round(usual[key] / boxScale(key) * (state.unit === 'in' ? 2 : 1)) / (state.unit === 'in' ? 2 : 1)), value: boxValue(key, draft.vals[key]), onfocus: () => point(key),
-      oninput: e => { const v = parseFloat(e.target.value); if (isFinite(v) && v > 0) draft.vals[key] = v * boxScale(key); else delete draft.vals[key]; } }));
+      oninput: e => { const v = parseFloat(e.target.value); if (isFinite(v) && v > 0) draft.vals[key] = v * boxScale(key); else delete draft.vals[key]; peek(500); } }));
     point(placesOf(draft.kind).includes(draft.at) ? draft.at : k.ask[0]);
     return [h('div', { class: 'measure' }, sketch, how),
       h('div', { class: 'form' }, k.ask.map(box)),
@@ -976,7 +981,8 @@
   /* Fills in what was told, unless the person has chosen it already. `by` says where it came from: 'shop' or 'link'. */
   function takeIn(told, by) {
     const d = draft;
-    d.told = told; d.short = !!told.short; d.person = told.person || null;
+    d.told = told; d.person = told.person || null;
+    if (!d.mine.short) { d.short = !!told.short; d.from.short = told.short || told.full ? by : null; }
     if (!d.mine.kind) { if (told.kind) setKind(told.kind); d.from.kind = told.kind ? by : 'guess'; }
     if (!d.mine.cloth) { d.ownCloth = !!told.cloth; d.cloth = told.cloth || WP.kind(d.kind).cloth; d.from.cloth = told.cloth ? by : 'guess'; }
     if (!d.mine.color) { if (told.color) d.color = told.color; d.from.color = told.color ? by : 'guess'; }
@@ -1025,14 +1031,21 @@
     return p.canvas;
   }
   const guessOn = (d, canvas) => WP.guessDots(WP.pointsOf(canvas), d.kind, d.mine.color ? d.color : (d.told || {}).color || null);
-  const useFor = (d, side, p, dots) => { d.sides[side] = { photo: p.canvas, dots: dots || guessOn(d, p.canvas), pic: p }; d.newPhoto = true; };
+  const about = dots => ({ short: dots.short, long: dots.long });
+  const useFor = (d, side, p, dots) => { const all = dots || guessOn(d, p.canvas); p.about = about(all); d.sides[side] = { photo: p.canvas, dots: all.map(x => x.slice()), pic: p }; d.newPhoto = true; learnCut(d); };
+  /* The photos also tell whether the sleeves are short and how long the clothes are. What the shop or the person says comes first. */
+  function learnCut(d) {
+    const who = d.person || state.presentation, worn = WP.cutFrom(d.kind, Object.values(sidesOf(d)).map(s => s.pic && s.pic.about).filter(Boolean), who), all = WP.cutFrom(d.kind, d.pics.map(p => p.about).filter(Boolean), who);
+    if (all.length || !d.id) d.seen = all.length;
+    if (!d.mine.short && !(d.told && (d.told.short || d.told.full)) && worn.short !== null) { d.short = worn.short; d.from.short = 'guess'; }
+  }
   /* Looks through the first photos for a front and a back. The person sees what was picked, and can pick another. */
   async function pickPhotos(d) {
     if (d.sides.front || !d.pics.length) return;
     d.looking = true; render();
     const seen = [];
     for (const p of d.pics.slice(0, 8)) {
-      try { const c = await openPic(p), dots = guessOn(d, c); seen.push({ p, dots, like: dots.like || 0, back: !!dots.back }); } catch (e) { p.bad = true; }
+      try { const c = await openPic(p), dots = guessOn(d, c); p.about = about(dots); seen.push({ p, dots, like: dots.like || 0, back: !!dots.back }); } catch (e) { p.bad = true; }
       if (draft !== d) return;
       await new Promise(ok => setTimeout(ok));
     }
@@ -1072,27 +1085,50 @@
     if (was === kind) return;
     Object.keys(d.vals).forEach(key => { if (!placesOf(kind).includes(key)) delete d.vals[key]; }); d.at = null;
     /* other clothes are marked in other places */
-    Object.values(d.sides).forEach(s => { d.newPhoto = true; if (WP.dotGroup(was) !== WP.dotGroup(kind)) s.dots = guessOn(d, s.photo); });
+    Object.values(d.sides).forEach(s => { d.newPhoto = true; if (WP.dotGroup(was) !== WP.dotGroup(kind)) { const all = guessOn(d, s.photo); s.dots = all.map(x => x.slice()); s.moved = false; if (s.pic) s.pic.about = about(all); } });
+    learnCut(d);
   }
-  /* The clothes with the photo on them, so that a wrong dot shows at once. */
+  /* The clothes with the photo on them, small in the form and at once on the big figure, so that a wrong dot shows. */
   let peeking = 0, peeks = 0;
-  function peek() {
+  /* `wait`: a little longer while someone is still typing */
+  function peek(wait) {
     clearTimeout(peeking);
     peeking = setTimeout(() => {
       const d = draft, box = $('photoPeek'), sides = d && sidesOf(d);
       if (!box || !Object.keys(sides).length) return;
-      const made = WP.makePhoto(d.kind, sides), side = sideNow();
-      if (!made) return box.replaceChildren(h('p', { class: 'mute' }, 'The dots are too close together.'));
+      const same = d.kind + JSON.stringify(Object.keys(sides).map(s => [s, d.pics.indexOf(sides[s].pic), sides[s].dots]));
+      if (!d.cut || d.cut.same !== same) { const made = WP.makePhoto(d.kind, sides); if (d.cut) WP.PHOTOS.delete(d.cut.id); d.cut = { same, made, id: 'ph_trial' + (++peeks) }; if (made) WP.PHOTOS.set(d.cut.id, made); }
+      const { made, id } = d.cut, side = sideNow();
+      if (!made) { endTrial(d); update3d(); return box.replaceChildren(h('p', { class: 'mute' }, 'The dots are too close together.')); }
       let src = null;
       if (stage && !waiting(state.presentation)) {
-        const id = 'ph_peek' + (++peeks), pres = state.presentation, t = WP.template(pres === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = WP.onFigure(t, t.defaults);
-        const g = WP.makeGarment({ id: 'own_peek', kind: d.kind, cloth: d.cloth, color: made.colour, short: d.short, person: pres, unsized: true, sizes: [], photo: id });
-        WP.PHOTOS.set(id, made);
-        src = stage.itemShot(WP.buildGarment(g, WP.recommendSize(g, t.defaults, pres).best.size, m, pres, { strain: false }), side === 'back' ? Math.PI : 0, 0);
-        WP.PHOTOS.delete(id);
+        const pres = state.presentation, t = WP.template(pres === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = WP.onFigure(t, t.defaults);
+        const look = { id: TRIAL, kind: d.kind, cloth: d.cloth, color: made.colour, short: d.short, seen: d.seen, person: d.person || pres, photo: id }, rows = draftRows(d);
+        const free = WP.makeGarment(Object.assign({ unsized: true, sizes: [] }, look)), g = rows && register(Object.assign({ of: d.many ? d.of : 'cloth', sizes: rows }, look)) || register(free.own);
+        src = stage.itemShot(WP.buildGarment(free, WP.recommendSize(free, t.defaults, pres).best.size, m, pres, { strain: false }), side === 'back' ? Math.PI : 0, 0);
+        /* on a phone the form takes the place of the big figure */
+        if ($('stage').offsetParent) {
+          const rec = WP.recommendSize(g, state.meas, pres, state.pref), old = d.id && wornAs(d.id);
+          d.trial = { photo: id, slot: g.slot, id: g.id, size: old && g.sizes[pres][old.size] ? old.size : (rec.best || rec.all[rec.all.length - 1]).size };
+          update3d();
+        }
       }
       box.replaceChildren(src ? h('img', { src, alt: 'The clothes with this photo on them' }) : made[side] || made.tile);
-    }, 60);
+    }, wait || 60);
+  }
+  /* The sizes typed so far, or null when there are none that could be used yet. */
+  function draftRows(d) {
+    if (d.unsized) return null;
+    const first = WP.kind(d.kind).ask[0], list = d.many ? readList() : null, rows = (d.many ? list ? list.rows : [] : [Object.assign({ size: d.size.trim() || ONE }, d.vals)]).filter(r => r[first]);
+    return rows.length && rows.every(r => Object.keys(r).every(key => key === 'size' || !wrongSize(d.kind, key, r[key]))) ? rows : null;
+  }
+  /* What is on the figure: while clothes are being added, those take the place of what was worn there. */
+  function outfitNow() {
+    const t = draft && state.fit === 'dressed' && draft.trial;
+    if (!t) return state.worn;
+    const on = Object.assign({}, state.worn, { [t.slot]: { id: t.id, size: t.size } });
+    if (t.slot === 'full') { delete on.top; delete on.bottom; } else if (t.slot !== 'outer') delete on.full;
+    return on;
   }
   const smallOf = p => { if (!p.small) { const c = document.createElement('canvas'), k = 240 / p.canvas.width; c.width = 240; c.height = Math.round(p.canvas.height * k); c.getContext('2d').drawImage(p.canvas, 0, 0, c.width, c.height); p.small = c.toDataURL('image/jpeg', 0.8); } return p.small; };
   function photosBox() {
@@ -1103,13 +1139,13 @@
     const add = h('label', { class: some ? 'shot add' : 'addshots' }, icon('camera'), h('span', {}, some ? 'Add' : 'Add photos'), h('input', { type: 'file', id: 'addPhotos', class: 'sr', accept: 'image/*', multiple: true, onchange: e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) takePhotos(files); } }));
     const tap = !two ? 'Tap a photo that shows the cloth well.' : side === 'front' ? 'Tap the photo that shows the whole front.' : 'Tap a photo of the back. Without one, the back is plain cloth.';
     const how = group === 'legs' ? 'Drag the box onto one leg. Only its colour and pattern are used.' : group === 'skirt' ? 'Drag the dots: two at the waist, two at the bottom corners.' : 'Drag the dots: one at the neck, two under the arms, two at the bottom corners.';
-    if (Object.keys(sidesOf(d)).length) peek();
+    if (Object.keys(sidesOf(d)).length) peek(); else endTrial(d);
     return h('div', { class: 'ask', id: 'photos' }, h('div', { class: 'askhead' }, h('h3', {}, some ? 'Photos' : 'Photos (you can skip this)'), now && d.picked ? h('span', { class: 'badge s-snug' }, 'A guess. Please check.') : null),
       two && some ? seg('Which side', [['front', 'Front'], ['back', 'Back']], side, v => { d.side = v; render(); }) : null,
       h('p', { class: d.looking ? 'mute busy' : 'mute' }, d.looking ? 'Looking at the photos…' : some ? tap : 'They show the real cloth, colour and print on the figure. They stay on this device.'),
       some ? h('div', { class: 'strip', role: 'group', 'aria-label': 'Photos' }, d.pics.map(shot), add) : add,
-      now ? h('div', { class: 'dotstep' }, h('p', {}, how), WP.dotBox(now.photo, now.dots, d.kind, dots => { if (!dots) return; now.dots = dots; d.newPhoto = true; d.picked = false; peek(); }),
-        h('div', { class: 'peek' }, h('div', { id: 'photoPeek', class: 'pic' }, blank()), h('div', {}, h('b', {}, 'This is how it will look'), h('p', { class: 'mute' }, !two ? 'Pockets and seams are drawn, not taken from the photo.' : 'Sleeves, collar and sides use the same cloth, not the photo itself.' + (d.sides.back ? '' : ' The back is plain cloth until you add a photo of it.'))))) : null);
+      now ? h('div', { class: 'dotstep' }, h('p', {}, how), WP.dotBox(now.photo, now.dots, d.kind, dots => { if (!dots) return; now.dots = dots; now.moved = true; d.newPhoto = true; d.picked = false; peek(); }),
+        h('div', { class: 'peek' }, h('div', { id: 'photoPeek', class: 'pic' }, blank()), h('div', {}, h('b', {}, 'This is how it will look'), h('p', { class: 'mute' }, !two ? 'Pockets and seams are drawn, not taken from the photo.' : 'Sleeves and sides are drawn in the same cloth, not taken from the photo.' + (d.sides.back ? '' : ' The back is plain cloth until you add a photo of it.'))))) : null);
   }
 
   /* The link and what came of it. */
@@ -1134,6 +1170,8 @@
       s.facts && s.facts.length ? h('details', { class: 'more', id: 'shopFacts', open: draft.factsOpen, ontoggle: e => { if (draft) draft.factsOpen = e.target.open; } }, h('summary', {}, 'What the shop says'), h('dl', {}, s.facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))) : null);
   }
 
+  /* Long or short: only asked when no number says it. */
+  const sleeveAsk = () => ['shirt', 'kurta', 'sweater'].includes(draft.kind) && !(draftRows(draft) || []).some(r => r.sleeve !== undefined);
   function addForm() {
     const k = WP.kind(draft.kind), c = WP.cloth(draft.cloth), known_ = !!draft.id;
     const pick = kind => { draft.mine.kind = true; setKind(kind); render(); }, count = draft.unsized ? 'none' : draft.many ? 'many' : 'one', filmed = Object.keys(sidesOf(draft)).length > 0 || (!!draft.photo && !draft.newPhoto);
@@ -1147,6 +1185,7 @@
         h('h2', {}, known_ ? 'Change your clothes' : 'Add your own clothes'),
         known_ ? draft.shop ? shopCard(draft.shop) : null : shopBox(), photosBox(),
         h('div', { class: 'ask' }, head('What is it?', 'kind'), draft.told && !draft.mine.kind && draft.from.kind !== 'guess' ? h('div', { class: 'chosen', id: 'kindSaid' }, icon(ICONS[k.id] ? k.id : 'oxford'), h('b', {}, k.name), h('button', { type: 'button', id: 'kindChange', onclick: () => { draft.mine.kind = true; render(); } }, 'Change')) : h('div', { class: 'kinds', role: 'group', 'aria-label': 'What is it?' }, WP.KINDS.map(x => h('button', { type: 'button', 'data-kind': x.id, 'aria-pressed': String(x.id === draft.kind), onclick: () => pick(x.id) }, icon(ICONS[x.id] ? x.id : 'oxford'), h('span', {}, x.name))))),
+        sleeveAsk() ? h('div', { class: 'ask', id: 'sleeveAsk' }, head('Sleeves', 'short'), seg('Sleeves', [['long', 'Long'], ['short', 'Short']], draft.short ? 'short' : 'long', v => { draft.short = v === 'short'; draft.mine.short = true; render(); })) : null,
         h('div', { class: 'ask' }, h('div', { class: 'askhead' }, h('label', { for: 'clothPick' }, h('h3', {}, 'What is it made of?')), mark('cloth')), h('select', { id: 'clothPick', onchange: e => { draft.cloth = e.target.value; draft.ownCloth = draft.mine.cloth = true; document.querySelectorAll('[data-mark=cloth]').forEach(x => x.remove()); words.textContent = WP.clothWords(WP.cloth(draft.cloth)); } }, WP.CLOTHS.map(x => h('option', { value: x.id, selected: x.id === draft.cloth }, x.name))), words),
         h('div', { class: 'ask' }, head('What sizes do you have?', draft.from.sizes === 'shop' ? 'sizes' : ''), seg('What sizes do you have?', [['one', 'One item'], ['many', 'A size chart'], ['none', 'I don’t know']], count, v => { draft.many = v === 'many'; draft.unsized = v === 'none'; render(); }),
           draft.from.sizes === 'none' && draft.many && !draft.unsized && !draft.text.trim() ? h('div', { class: 'note', id: 'noChart' }, h('b', {}, 'No size table was found on the page.'), ' Look for “Size chart” in the shop, and paste it below.' + (draft.sold.length ? ' The shop sells ' + listed(draft.sold.slice(0, 12)) + '.' : '')) : null,
@@ -1158,7 +1197,7 @@
         h('div', { class: 'ask' }, head('Colour', filmed ? '' : 'color'), filmed ? h('p', { class: 'mute', id: 'photoColour' }, 'The colour comes from the photo.') : swatches),
         h('label', { class: 'ask' }, h('h3', {}, 'Name (you can skip this)'), h('input', { type: 'text', id: 'c-name', maxlength: 24, placeholder: k.name, value: draft.name, oninput: e => { draft.name = e.target.value; draft.mine.name = true; } })),
         h('button', { type: 'submit', class: 'primary big', id: 'addSave' }, known_ ? 'Save the changes' : 'Put it on'),
-        known_ ? h('button', { type: 'button', class: 'link', id: 'addDelete', onclick: () => { const id = draft.id; draft = null; unshelve(id); } }, 'Delete it') : null)];
+        known_ ? h('button', { type: 'button', class: 'link', id: 'addDelete', onclick: () => { const id = draft.id; endTrial(draft); draft = null; unshelve(id); } }, 'Delete it') : null)];
   }
 
   /* ---------- Clothes tab: one tile per item, with everything about it inside ---------- */
@@ -1398,7 +1437,7 @@
     meters = {}; refreshers = []; state.guide = null;
     document.querySelectorAll('[data-view]:not(main)').forEach(a => { if (a.dataset.view === state.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('main').dataset.view = state.view; $('main').dataset.tab = state.step === 1 ? 'body' : 'clothes';
-    if (draft && (state.view !== 'studio' || state.step !== 2)) draft = null;
+    if (draft && (state.view !== 'studio' || state.step !== 2)) { endTrial(draft); draft = null; }
     $('main').classList.toggle('adding', !!draft);
     const tabbar = $('tabbar');
     panel.replaceChildren(); wearing.replaceChildren(); tabbar.replaceChildren();
@@ -1533,7 +1572,9 @@
     const looks = saved.concat(read(LOCAL)).flatMap(a => { const o = ((a || {}).appearance_configuration || {}).outfit; return (Array.isArray(o) ? o : []).map(w => w && w.own); });
     return new Set(state.own.concat(read(OWN), looks, WP.OWN.map(g => g.own)).map(s => s && s.photo).filter(p => typeof p === 'string'));
   };
-  const loadPhotos = () => WP.fetchPhotos(photosUsed()).then(n => { if (n) { photosIn++; if (!draft) render(); } if (!window.claude) WP.tidyPhotos(photosUsed()); });
+  const loadPhotos = () => WP.fetchPhotos(photosUsed(), new Map(state.own.filter(s => s.photo).map(s => [s.photo, s.kind])), (id, got) => {
+    state.own.filter(s => s.photo === id).forEach(s => { const cut = WP.cutFrom(s.kind, got.looks, s.person); shelve(Object.assign({}, s, { color: got.colour, short: s.short || cut.short === true, seen: s.seen || cut.length })); });
+  }).then(n => { if (n) { photosIn++; if (!draft) render(); } if (!window.claude) WP.tidyPhotos(photosUsed()); });
   async function connect() {
     const use = async n => { try { return window.claude && window.claude.use ? await window.claude.use(n) : null; } catch (e) { return null; } };
     const fallback = setTimeout(() => { if (!storageReady) { saved = localLoad(); storageReady = true; if (state.view === 'saved') render(); } }, 8000);

@@ -441,7 +441,7 @@
     const skirt = blend(hanging(at, hemY, low, opts.folds, wave), yy => ease01(low - 5, low, yy), spot, turn);
     const parts = [], add = (m, name, extra) => { if (m.idx.length) parts.push(Object.assign({ name: g.id + '_' + name, piece: m }, extra)); };
     /* a band of doubled cloth: it stands a little proud, with a visible edge */
-    const trim = (m, by, shade, name, extra) => { add(shaded(lifted(m, by), shade), name, Object.assign({ plain: true }, extra)); add(edge(m, by + 0.03), name + '_edge', extra); add(seam(m, 0.22, 0.7), name + '_seam', extra); };
+    const trim = (m, by, shade, name, extra) => { add(shaded(lifted(m, by), shade), name, Object.assign({ plain: true, trimmed: true }, extra)); add(edge(m, by + 0.03), name + '_edge', Object.assign({ trimmed: true }, extra)); add(seam(m, 0.22, 0.7), name + '_seam', Object.assign({ trimmed: true }, extra)); };
     const zones = [['hip', (y.hip + y.waist) / 2], ['waist', (y.waist + y.chest) / 2], ['chest', 1e9]];
 
     if (!g.sleeve) { const line = armhole(whole); whole = refine(whole, (x, yy, z, i) => Math.abs(line(x, yy, z, i)) < 0.8); }
@@ -502,7 +502,7 @@
     }
     add(place(front, true), 'front', { panel: 'body' });
     add(place(rear, false), 'back', { panel: 'body' });
-    if (cut.collar) add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY, cut.stand), 'collar', { plain: true });
+    if (cut.collar) add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY, cut.stand), 'collar', { plain: true, trimmed: true });
 
     if (g.sleeve) {
       if (sleeveEnds) add(edge(sleeveEnds, thick - 0.05), 'sleeve_edge', { zone: 'bicep' });
@@ -766,13 +766,13 @@
   /* Turns the pieces into parts for the stage. In the fit map each piece is cut where one zone meets the
      next, and takes the colour of its zone. */
   function finish(parts, g, opts, zones) {
-    const out = [];
-    parts.forEach(({ name, piece: whole, panel, plain, colour, zone }) => {
+    const out = [], band = ((g.photo && WP.PHOTOS && WP.PHOTOS.get(g.photo)) || {}).trim || g.color;   /* collar, cuffs and bands as in the photo */
+    parts.forEach(({ name, piece: whole, panel, trimmed, colour, zone }) => {
       let rest = whole;
       (opts.paint && !zone && !colour ? zones : [[zone, 1e9]]).forEach(([id, upTo], k) => {
         let m = rest;
         if (upTo < 1e9) [rest, m] = split(rest, (x, yy) => yy - upTo, true);
-        const n = count(m), tone = colour ? (opts.paint ? '#ffffff' : colour) : opts.paint ? opts.paint(id) : g.color;
+        const n = count(m), tone = colour ? (opts.paint ? '#ffffff' : colour) : opts.paint ? opts.paint(id) : trimmed ? band : g.color;
         if (!m.idx.length) return;
         const part = { name: k ? name + '_' + id : name, pos: new Float32Array(n * 3), nor: new Float32Array(n * 3), uv: new Float32Array(n * 2), shade: new Float32Array(n), colors: new Array(n).fill(tone), idx: m.idx, doubleSide: true };
         for (let i = 0; i < n; i++) {

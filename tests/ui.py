@@ -208,7 +208,7 @@ async def staff(b):
     check('the app uses its own typeface', await pg.evaluate("(async () => { await document.fonts.ready; return ['WP Inter'].every(n => [...document.fonts].some(f => f.family.replace(/[\"']/g, '') === n && f.status === 'loaded')) })()"))
     # shop staff
     await click('a.staff', 1200)
-    await click('#glbBtn', 1800)
+    await click('#glbBtn', 0); await pg.wait_for_function('(window.__dl || []).length > 0', timeout=30000)   # packing takes longer on a busy computer
     dl = await pg.evaluate('window.__dl')
     check('3D figure download', dl[-1]['filename'].endswith('.zip') and dl[-1]['size'] > 10000, json.dumps(dl[-1]))
     await click('#lookBtn', 500)
@@ -641,8 +641,8 @@ def drawn(top='#1f4d8a', dot=None, back=False, kind='png'):
     part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
     return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(b''.join(rows))) + part(b'IEND', b'')
 
-async def shop(b):
-    """Clothes from a product link. The shop, its answers and its photos are made up."""
+async def shop(b, photos=False):
+    """Clothes from a product link, or only what the photos say and the same on a phone. The shop, its answers and its photos are made up."""
     errors = []; asked = []
     front, back = drawn(dot='#f0d22c'), drawn(dot='#3fc05a', back=True)
     CDN = 'https://cdn.lumo-shop.com/'; CHART = 'Size\tChest (in)\tLength (in)\nS\t40\t27\nM\t42\t28\nL\t44\t29'
@@ -675,6 +675,42 @@ async def shop(b):
     async def seen(c): return await pg.evaluate("async test => { const i = new Image(); i.src = document.querySelector('#view').toDataURL(); await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, is = new Function('r', 'g', 'b', 'return ' + test); let n = 0; for (let k = 0; k < d.length; k += 4) if (is(d[k], d[k + 1], d[k + 2])) n++; return n; }", PAINT[c])
     marks = lambda: pg.eval_on_selector_all('[data-mark]', 'x => Object.fromEntries(x.map(e => [e.dataset.mark, e.textContent]))')
     LINK = 'Look at this https://www.lumo-shop.com/p/river-tee?utm_source=share&size=m'
+    if photos:
+        # sleeves: a photo with bare arms says short, the person can say long, and a number says more than both
+        await click('#addOwn'); await click('[data-kind=shirt]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await pg.wait_for_selector('#trialName', timeout=30000); await wait(900)
+        arms = lambda: pg.evaluate("WP.garment('own_trial').sizes.male[WP.garment('own_trial').order[0]].sleeve"); pressed = lambda: pg.get_attribute('#sleeveAsk [data-v=short]', 'aria-pressed')
+        check('bare arms in the photo: short sleeves, called a guess', await pressed() == 'true' and 'A guess' in await T('#sleeveAsk') and await arms() == 24, str(await arms()))
+        await pg.locator('#sleeveAsk').scroll_into_view_if_needed(); await pg.screenshot(path=str(OUT / 'shop-sleeves.png'))
+        await click('#sleeveAsk [data-v=long]', 1500); check('long, when the person says so', await pressed() == 'false' and 'A guess' not in await T('#sleeveAsk') and await arms() > 50, str(await arms()))
+        await click('[data-pic="0"]', 900); check('a photo that is taken off leaves the figure too', await count('#trialName') == 0 and await seen('yellow') < 20); await click('[data-pic="0"]', 2000); check('another look at the photo does not change that', await pressed() == 'false' and await arms() > 50, str(await arms()))
+        await click('.seg [data-v=cm] >> nth=-1', 800); await pg.fill('#c-chest', '55'); await wait(1800); check('the figure follows the sizes while they are typed', await pg.evaluate("WP.garment('own_trial').own.sizes[0].chest") == 110); await click('#sleeveAsk [data-v=short]', 1200)
+        await click('#addSave', 1800); mine = (await stored())[-1]; check('it is kept with the clothes', mine.get('short') is True and mine['sizes'][0]['chest'] == 110, json.dumps(mine)[:300])
+
+        # a shirt kept by an earlier version, with its dots on a small piece, is cut again by itself
+        old = await pg.evaluate('''async () => { const list = JSON.parse(localStorage.getItem('wearperfect.own')), s = list[list.length - 1], db = await new Promise(ok => { const r = indexedDB.open('wearperfect', 1); r.onsuccess = () => ok(r.result); }), ask = r => new Promise(ok => { r.onsuccess = () => ok(r.result); }), box = () => db.transaction('photos', 'readwrite').objectStore('photos');
+          const row = await ask(box().get(s.photo)), was = JSON.stringify(row.frontPhoto.dots); delete row.made; delete row.trim; row.colour = '#aabbcc'; row.frontPhoto = { photo: row.frontPhoto.photo, dots: [[0.5, 0.5], [0.66, 0.5], [0.66, 0.7], [0.5, 0.7], [0.5, 0.4]] }; await ask(box().put(row, s.photo)); delete s.short; s.color = '#aabbcc'; localStorage.setItem('wearperfect.own', JSON.stringify(list)); return was; }''')
+        await pg.reload(); again = {}
+        for _ in range(40):
+            await wait(500); again = (await stored())[-1]
+            if again['color'] != '#aabbcc': break
+        row = await pg.evaluate('''async id => { const db = await new Promise(ok => { const r = indexedDB.open('wearperfect', 1); r.onsuccess = () => ok(r.result); }), r = db.transaction('photos').objectStore('photos').get(id); return new Promise(ok => { r.onsuccess = () => ok([r.result.made, JSON.stringify(r.result.frontPhoto.dots)]); }); }''', again['photo'])
+        check('clothes from an earlier version repair themselves', again['color'] != '#aabbcc' and again.get('short') is True and row[0] == 2 and abs(json.loads(row[1])[0][0] - json.loads(old)[0][0]) < 0.06, str([again['color'], again.get('short'), row, old]))
+        await pg.close()
+
+        # on a phone
+        answer.update(now=full, status=200)
+        pg = await start(390, 800, has_touch=True, is_mobile=True, device_scale_factor=2); await click('#addOwn'); await pg.fill('#shopLink', LINK); await pg.tap('#readLink'); await pg.wait_for_selector('.dots', timeout=30000); await wait(2500)
+        check('phone: nothing sticks out at the side', await pg.evaluate('document.documentElement.scrollWidth') <= 390, str(await pg.evaluate('document.documentElement.scrollWidth')))
+        size = await pg.evaluate("[...document.querySelectorAll('.grip, .shot, #readLink, .addshots')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length"); check('phone: everything is large enough for a finger', size == 0, str(size))
+        await pg.locator('.dots').scroll_into_view_if_needed(); await wait(300); top = await pg.evaluate('scrollY'); box = await pg.locator('.grip').nth(0).bounding_box(); cdp = await pg.context.new_cdp_session(pg)
+        touch = lambda t, x=0, y=0: cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [] if t == 'touchEnd' else [{'x': x, 'y': y}]})
+        x, y = box['x'] + 22, box['y'] + 22; await touch('touchStart', x, y)
+        for i in range(1, 6): await touch('touchMove', x + 4 * i, y + 8 * i); await wait(40)
+        await pg.screenshot(path=str(OUT / 'shop-phone.png')); await touch('touchEnd'); await wait(800); now = await pg.locator('.grip').nth(0).bounding_box()
+        check('phone: a finger moves the dot, not the page', abs(now['y'] - box['y'] - 40) < 4 and await pg.evaluate('scrollY') == top, str([box['y'], now['y'], top, await pg.evaluate('scrollY')]))
+        await pg.tap('#addSave'); await wait(2000); check('phone: it is on', await count('.tile.on[data-tile^=own_]') == 1); await pg.screenshot(path=str(OUT / 'shop-phone-on.png')); await pg.close()
+        odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with photos', not odd, str(odd[:3]))
+        return
 
     # a shop that can be read, with a size table and photos
     await click('#addOwn'); may_answer.clear()   # the shop answers only when the test has looked at the waiting form
@@ -692,6 +728,7 @@ async def shop(b):
     check('each answer says where it came from', await marks() == {'kind': 'From the shop: tee', 'cloth': 'From the shop: 100% cotton', 'sizes': 'From the shop'}, str(await marks()))
     check('the size table is filled in', 'M 42 28' in ' '.join((await T('#chartSeen')).split()), await T('#chartSeen'))
     check('a front and a back were picked, and called a guess', await pg.get_attribute('[data-pic="0"]', 'aria-pressed') == 'true' and 'guess' in (await T('#photos')).lower())
+    shown = await seen('yellow'); check('the big figure shows it before it is saved, and says so', shown > 60 and await T('#trialName') == 'Not saved yet' and not await pg.locator('#verdict').is_visible() and await count('#sleeveAsk') == 0, str(shown))
     await pg.screenshot(path=str(OUT / 'shop-form.png'))
     await click('#photos .seg [data-v=back]', 1500); check('the photo with only hair is the back', await pg.get_attribute('[data-pic="1"]', 'aria-pressed') == 'true')
     check('a photo that cannot be opened is left out', await pg.locator('[data-pic="2"]').is_hidden())
@@ -764,23 +801,11 @@ async def shop(b):
     await click('#addOwn'); await click('[data-kind=jeans]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1200)
     check('trousers ask for a piece of the cloth', await count('.grip') == 4 and 'onto one leg' in await T('#photos') and await count('#photos .seg') == 0); await click('[data-kind=dress]', 1500); check('a dress asks for its own dots', await count('.grip') == 5)
     n = len(await stored()); await click('#addBack', 800); check('going back adds nothing', len(await stored()) == n and await count('#addForm') == 0, str(len(await stored())))
+    check('and the figure wears its own clothes again', await count('#trialName') == 0 and await pg.locator('#verdict').is_visible() and await pg.evaluate("WP.OWN.every(g => g.id !== 'own_trial')"))
     await pg.close()
-
-    # on a phone
-    answer.update(now=full, status=200)
-    pg = await start(390, 800, has_touch=True, is_mobile=True, device_scale_factor=2); await click('#addOwn'); await pg.fill('#shopLink', LINK); await pg.tap('#readLink'); await pg.wait_for_selector('.dots', timeout=30000); await wait(2500)
-    check('phone: nothing sticks out at the side', await pg.evaluate('document.documentElement.scrollWidth') <= 390, str(await pg.evaluate('document.documentElement.scrollWidth')))
-    size = await pg.evaluate("[...document.querySelectorAll('.grip, .shot, #readLink, .addshots')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length"); check('phone: everything is large enough for a finger', size == 0, str(size))
-    await pg.locator('.dots').scroll_into_view_if_needed(); await wait(300); top = await pg.evaluate('scrollY'); box = await pg.locator('.grip').nth(0).bounding_box(); cdp = await pg.context.new_cdp_session(pg)
-    touch = lambda t, x=0, y=0: cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [] if t == 'touchEnd' else [{'x': x, 'y': y}]})
-    x, y = box['x'] + 22, box['y'] + 22; await touch('touchStart', x, y)
-    for i in range(1, 6): await touch('touchMove', x + 4 * i, y + 8 * i); await wait(40)
-    await pg.screenshot(path=str(OUT / 'shop-phone.png')); await touch('touchEnd'); await wait(800); now = await pg.locator('.grip').nth(0).bounding_box()
-    check('phone: a finger moves the dot, not the page', abs(now['y'] - box['y'] - 40) < 4 and await pg.evaluate('scrollY') == top, str([box['y'], now['y'], top, await pg.evaluate('scrollY')]))
-    await pg.tap('#addSave'); await wait(2000); check('phone: it is on', await count('.tile.on[data-tile^=own_]') == 1); await pg.screenshot(path=str(OUT / 'shop-phone-on.png')); await pg.close()
     odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with clothes from a shop', not odd, str(odd[:3]))
 
-PARTS = {'walk': walk, 'shop': shop, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
+PARTS = {'walk': walk, 'shop': shop, 'photos': lambda b: shop(b, True), 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
 PARTS.update({str(w): (lambda b, w=w, h=h: width(b, w, h)) for w, h in [(360, 640), (390, 800), (700, 900), (760, 900), (1100, 800)]})
 async def main():
     chosen = sys.argv[1:] or list(PARTS)

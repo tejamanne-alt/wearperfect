@@ -80,9 +80,14 @@ IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for draw
 
 `WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
 everything else; legs use only `tile`. It must never take a face or an arm for clothes, for any skin: `skin` and the tests in
-`tests/product.test.js` cover very light to very dark. Real people's photos never go into this repository; tests draw their own.
+`tests/product.test.js` cover very light to very dark. `joined` closes the thin lines and button strips that part a garment,
+`hemOf` ends it where the mix of colours changes for good, and `wallOf` (shared by both) knows the wall. What a photo says about the
+cut comes from `WP.cutFrom`: `short` and `seen` (cm, in size M) in the record, always weaker than a number, the shop's words or the
+person's choice. Raise `WP.PHOTO_RULES` when the cutting changes: photos kept earlier are then cut again on the next visit, and
+dots on a far too small piece are guessed again unless the person moved them. Real people's photos never go into this repository; tests draw their own.
 
 ## How the screen works
+While clothes are being added, `outfitNow()` puts the draft on the figure as `own_trial`; it is never saved.
 `render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
 On a phone (700 px and under) `main` is one column: the header scrolls away, the picture and the tabs
 stick to the top, and `main[data-tab]` hides what does not belong to the open tab. "Bigger" puts

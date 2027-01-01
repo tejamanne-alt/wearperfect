@@ -47,7 +47,10 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   that is missing is asked for, never made up: without one the garment can still be worn, as "Size not known".
   A photo puts the real cloth, colour and print on the figure (`js/photo.js`). The app guesses which photo is the front
   and which the back, and where the garment is in it; five dots can be dragged to correct that. From a photo of trousers
-  only the cloth is taken. Photos are cut in the browser and kept there (`wearperfect`, a small IndexedDB); photos from
+  only the cloth is taken. A collar, cuffs and bands of another plain colour keep that colour. Bare arms in the photo mean
+  short sleeves, and a photo from head to toe says how long the clothes are; both are only guesses for what nobody gave a
+  number for, and "Sleeves: Long or Short" can be changed in the form. On a computer the figure wears
+  the new clothes while the form is open, marked "Not saved yet"; on a phone a small picture shows them. Photos kept by an earlier version are cut again on the next visit. Photos are cut in the browser and kept there (`wearperfect`, a small IndexedDB); photos from
   the phone are never sent anywhere.
   Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
   Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and
@@ -94,7 +97,9 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 - Photos were tried on 49 product photos of ten garments from those four shops, never stored here. In the 34 looked at one
   by one the clothes were found each time, once with the neck too high. All six photos from behind were told from the
   fronts; two close-ups were taken for a back, so the app uses a back only when it also shows the whole garment well. A
-  cropped photo with crossed arms once won over the whole front; a shape far too short for its kind now counts for little. The
+  cropped photo with crossed arms once won over the whole front; a shape far too short for its kind now counts for little. A
+  green shirt with a white print, a plain strip of buttons and white trousers was added by the owner and came out wrong: a giant
+  print on long sleeves. It is now found whole, and the other 49 photos were compared before and after: none got worse. The
   tests draw their own photos, with people from very light to very dark skin.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
@@ -112,7 +117,8 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
   and the app says so. Replace them with a shop's chart of the clothes themselves (measured flat, not body
   sizes). Until then a chart can be pasted under "Add your own clothes".
 - A photo changes the cloth, not the cut: there are no hoods, lapels, pleats or trims, and one neckline for each kind.
-  Collars, cuffs and sleeves get the plain cloth, so a print on a sleeve is not shown. Without a photo of the back, a
+  Collars and cuffs are one plain colour. Sleeves repeat a piece of the cloth, mirrored, so a large print does not run on
+  from the front. Without a photo of the back, a
   piece of the front's cloth is repeated there, without a print that is only on the front. The sides, which no photo shows, are filled in. An arm that reaches in
   front of the clothes is filled with cloth; hands held before the middle, hair or a bag can still show, and a person who stands turned away hides part of a print. On trousers the pockets
   and seams are drawn, not taken from the photo. Colours are only as true as the shop's light.
