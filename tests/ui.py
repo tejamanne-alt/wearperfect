@@ -430,7 +430,7 @@ async def own(b):
     await click('[data-step="2"]', 900)
     check('own clothes can be added from the Clothes tab', await count('#addOwn') == 1 and await count('.tile [data-change]') == 0)
     await click('#addOwn')
-    check('the form offers every kind and every cloth', await count('[data-kind]') == 12 and await count('#clothPick option') == 14, f"{await count('[data-kind]')} {await count('#clothPick option')}")
+    check('the form offers every kind and every cloth', await count('[data-kind]') == 13 and await count('#clothPick option') == 14, f"{await count('[data-kind]')} {await count('#clothPick option')}")
     check('the cloth is told in plain words', 'tretch' in await T('#clothWords'), await T('#clothWords'))
     await click('#addSave')
     check('the first size is asked for', 'First type the chest' in await T('#toast'), await T('#toast'))
@@ -481,6 +481,34 @@ async def own(b):
     check('no errors while adding clothes', not errors, str(errors[:3]))
     await pg.close()
 
+async def memory(b):
+    """A phone takes the graphics memory back while another app is open, and gives it back later."""
+    errors = []
+    pg = await open_page(b, 390, 800, errors, claude=False)
+    async def wait(ms=500): await pg.wait_for_timeout(ms)
+    picture = "document.querySelector('#view').toDataURL()"
+    await pg.click('[data-step="2"]'); await wait(1200)
+    before = await pg.evaluate(picture)
+    await pg.evaluate("() => { const c = document.querySelector('#view'); window.card = (c.getContext('webgl2') || c.getContext('webgl')).getExtension('WEBGL_lose_context'); window.card.loseContext(); }"); await wait(600)
+    gone = await pg.evaluate(picture)
+    await pg.click('[data-step="1"]'); await wait(500); await pg.click('#theme'); await wait(700)   # pictures asked for in the meantime
+    empty = await pg.locator('.cards.bodies img').count()
+    await pg.click('#theme'); await wait(300); await pg.click('[data-step="2"]'); await wait(300)
+    await pg.evaluate('window.card.restoreContext()'); await wait(1500)
+    back = await pg.evaluate(picture)
+    check('the figure goes when the graphics memory does', gone != before)
+    check('and comes back by itself, just as it was', back == before, f'{len(before)} {len(gone)} {len(back)}')
+    await pg.click('#theme'); await wait(900)
+    sizes = await pg.eval_on_selector_all('.tile .pic img', 'x => x.map(e => e.src.length)')
+    await pg.click('[data-step="1"]'); await wait(900)
+    check('no empty pictures were kept', empty == 0 and len(sizes) >= 3 and min(sizes) > 4000 and await pg.locator('.cards.bodies img').count() == 6, f'{empty} {sizes}')
+    await pg.evaluate("window.card.loseContext()"); await wait(4600)
+    check('if it stays away, one tap starts the picture again', 'Show it again' in await pg.inner_text('#toast'), await pg.inner_text('#toast'))
+    await pg.click('#toast button'); await wait(3500)
+    check('with the clothes still on', await pg.locator('#wearing [data-worn]').count() == 3 and len(await pg.evaluate(picture)) > 20000)
+    check('no errors when the graphics memory comes and goes', not [e for e in errors if 'context' not in e.lower()], str(errors[:3]))
+    await pg.close()
+
 async def charts(b):
     """Adding a whole size chart, and keeping own clothes from one visit to the next."""
     errors = []
@@ -504,6 +532,44 @@ async def charts(b):
     await click('#addSave', 1300)
     jeans = (await stored())[-1] if (await stored())[-1]['kind'] == 'jeans' else (await stored())[0]
     check('the chart gives a size to choose, the best one first', len(jeans['sizes']) == 3 and abs(jeans['sizes'][1]['hip'] - 107.95) < 0.01 and await count('.tile.on[data-tile^=own_] [data-size]') == 3 and await count('.tile.on[data-tile^=own_] [data-size][aria-pressed=true].best') == 1, str(jeans))
+    # a chart with both units: the chosen one is taken, and choosing the other one changes the numbers
+    async def paste(kind, text):
+        if await count('#addOwn'): await click('#addOwn')
+        await click(f'[data-kind={kind}]', 200)
+        if await count('#chartText') == 0: await click('#addForm .seg [data-v=many]')
+        await pg.evaluate("text => { const a = document.querySelector('#chartText'); a.value = text; a.dispatchEvent(new Event('input')); a.dispatchEvent(new Event('paste')); }", text); await wait(400)
+    rows = lambda: pg.eval_on_selector_all('#chartSeen tbody tr', 'x => x.map(r => [...r.children].map(c => c.textContent).join(" "))')
+    await paste('tee', 'Size\tChest\tLength\nS\t20.5" (52.0 cm)\t26 3/8" (67.0 cm)\nM\t21.5" (54.5 cm)\t27⅛" (69.0 cm)')
+    inches = await rows(); await click('#addForm .seg [data-v=cm]')
+    check('a chart with both units follows the chosen one', inches == ['S 20.5 26.38', 'M 21.5 27.13'] and await rows() == ['S 52 67', 'M 54.5 69'], f'{inches} {await rows()}')
+    await click('#addForm .seg [data-v=in]')
+    # a chart of people, pasted as if it were about the clothes, and in inches without saying so
+    await click('#addForm .seg [data-v=cm]')
+    await paste('tee', 'Size\tChest\tWaist\tHips\nS\t36\t30\t36\nM\t39\t33\t39\nL\t42\t36\t42')
+    check('sizes that look like a person are asked about', 'size of the person' in await T('#chartAsk'), await T('#chartSeen'))
+    check('inches are recognised by their size', await pg.get_attribute('#addForm .seg [data-v=in]', 'aria-pressed') == 'true')
+    had = len(await stored()); await click('#addSave')
+    check('nothing is added before the answer', len(await stored()) == had and 'First answer' in await T('#toast'), await T('#toast'))
+    await pg.screenshot(path=str(OUT / 'own-ask.png'))
+    await click('#chartAsk button >> nth=0')
+    check('one tap says it is the person', await pg.get_attribute('#addForm .seg [data-v=body]', 'aria-pressed') == 'true' and await count('#chartAsk') == 0)
+    await click('#addForm .seg [data-v=cloth]'); await click('#chartAsk button >> nth=1')
+    check('or the clothes', await pg.get_attribute('#addForm .seg [data-v=cloth]', 'aria-pressed') == 'true' and await count('#chartAsk') == 0)
+    # a size that is smaller than the one before, and a skirt that mixes flat and round
+    await paste('skirt', 'Size\tWaist\tHip\tSweep\tLength\nXXS\t12.5\t36\t60\t36\nXS\t11.5\t37\t61\t36\nS\t14\t38\t62\t37\nM\t15\t40\t64\t37')
+    check('a size smaller than the one before is asked about', 'Size XS is smaller than size XXS (waist)' in await T('#chartAsk'), await T('#chartSeen'))
+    check('flat and round in one chart is noticed and said', 'Hips and bottom edge were read as all the way round' in await T('#chartNotes'), await T('#chartNotes'))
+    await click('#chartAsk button'); await click('#addBack')
+    # many sizes with long names, in the order of the chart, and a sleeve measured from the neck
+    sizes = ['00', '0', '2', '4', '6', '8', '10', '12', '14', '16 Tall', '18 Tall Petite', '20']
+    await paste('sweater', 'Size\tBust\tLength\tSleeve (center back)\n' + '\n'.join(f'{s}\t{33 + i * 1.5}\t{24 + i / 4}\t{30 + i / 4}' for i, s in enumerate(sizes)))
+    check('a sleeve measured from the neck does not stop the chart', 'left out' in await T('#chartNotes'), await T('#chartSeen'))
+    await click('#addSave', 1300)
+    shown = await pg.eval_on_selector_all('.tile.on[data-tile^=own_]:has-text("Sweater") [data-size]', 'x => x.map(e => e.dataset.size)')
+    check('sizes keep the order of the chart and their whole names', shown == [s.upper() for s in sizes], str(shown))
+    check('every size button can be read', await pg.evaluate("[...document.querySelectorAll('.tile .sizes button')].every(b => (b.querySelector('i') || b.scrollWidth <= b.clientWidth + 1) && b.getBoundingClientRect().right <= b.closest('.tile').getBoundingClientRect().right)"))
+    await pg.screenshot(path=str(OUT / 'own-many.png'))
+    await click('.tile.on[data-tile^=own_]:has-text("Sweater") [data-wear]', 900)
     # a chart of the people the sizes are for
     await click('#addOwn'); await click('[data-kind=shirt]'); await click('#addForm .seg [data-v=many]'); await click('#addForm .seg [data-v=cm]'); await click('#addForm .seg [data-v=body]')
     await pg.fill('#chartText', 'Size S M L XL\nChest 88-95 96-101 102-107 108-114\nWaist 76-81 82-87 88-94 95-101'); await wait(300)
@@ -535,7 +601,7 @@ async def charts(b):
     check('no errors with size charts', not errors, str(errors[:3]))
     await pg.close()
 
-PARTS = {'walk': walk, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts}
+PARTS = {'walk': walk, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
 PARTS.update({str(w): (lambda b, w=w, h=h: width(b, w, h)) for w, h in [(360, 640), (390, 800), (700, 900), (760, 900), (1100, 800)]})
 async def main():
     chosen = sys.argv[1:] or list(PARTS)

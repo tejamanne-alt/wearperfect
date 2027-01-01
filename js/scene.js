@@ -215,6 +215,13 @@
     ['pointerup', 'pointercancel'].forEach(t => canvas.addEventListener(t, e => { pointers.delete(e.pointerId); drag = null; pinch = 0; }));
     canvas.addEventListener('wheel', e => { e.preventDefault(); view.zoom = clampZoom(view.zoom * (e.deltaY < 0 ? 1.08 : 0.92)); draw(); }, { passive: false });
     if (root.ResizeObserver) new ResizeObserver(draw).observe(canvas); else root.addEventListener('resize', draw);
+    /* A phone may take the graphics memory back, for instance while another app is open. three.js sets everything up again
+       when it returns, but draws nothing by itself. Coming back to the page also draws, because iOS can empty the
+       picture without saying so. */
+    const lost = () => renderer.getContext().isContextLost(); let whenBack = null;
+    canvas.addEventListener('webglcontextrestored', () => { draw(); if (whenBack) whenBack(); });
+    const shown = () => { if (!document.hidden) draw(); };
+    document.addEventListener('visibilitychange', shown); root.addEventListener('pageshow', shown);
     let last = performance.now();
     (function spin(now) {
       requestAnimationFrame(spin);
@@ -296,7 +303,9 @@
     }
 
     return {
-      view, draw, loadFigure,
+      view, draw, loadFigure, lost,
+      /* Called when the graphics memory has come back and the figure is drawn again. */
+      onBack(fn) { whenBack = fn; },
       /* The figure turns to face the room once, when the app first opens. */
       intro() {
         if (root.matchMedia && root.matchMedia('(prefers-reduced-motion:reduce)').matches) return;
@@ -372,6 +381,7 @@
         catch (e) { fail(e); }
       },
       thumbnail(parts, height) {
+        if (lost()) return null;   /* nothing would be on it */
         const keep = turn.visible, was = plain, tones = Object.values(skins).map(s => [s, s.uniforms.skinRatio.value.clone()]);
         turn.visible = false; ruler.visible = false; plain = false;
         const g = new THREE.Group(); parts.forEach(p => g.add(toMesh(p, skinMat))); g.rotation.y = -0.3; scene.add(g);
@@ -387,6 +397,7 @@
       },
       /* A picture of one item on its own, framed to fit, on a clear background. */
       itemShot(parts, yaw, pitch) {
+        if (lost()) return null;
         const keep = turn.visible, wasRuler = ruler.visible; turn.visible = false; ruler.visible = false;
         const g = new THREE.Group(); parts.forEach(p => g.add(toMesh(p, clothMat))); g.rotation.y = yaw || 0; scene.add(g);
         g.updateMatrixWorld(true);

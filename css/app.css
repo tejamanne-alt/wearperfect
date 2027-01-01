@@ -201,6 +201,7 @@ textarea{width:100%;min-width:0;padding:9px 11px;background:var(--panel);color:i
 textarea:focus-visible{outline:2px solid var(--focus);outline-offset:-1px}
 textarea::placeholder,input::placeholder{color:var(--faint)}
 #chartSeen{display:flex;flex-direction:column;gap:4px}
+.note.asks{display:flex;flex-direction:column;gap:8px}
 #chartSeen th,#chartSeen td{padding:6px 8px 6px 0}
 .dye{position:relative;width:30px;height:30px;border-radius:50%;overflow:hidden;background:conic-gradient(#e5484d,#d6409f,#8e4ec6,#3b82f6,#12a594,#46a758,#e5484d);cursor:pointer}
 .dye input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -356,6 +357,9 @@ td{font-variant-numeric:tabular-nums}
 .sizes button i{position:absolute;top:-6px;right:-3px;box-shadow:0 0 0 2px var(--panel)}
 .sizes button.best{border-color:#15803d}
 .sizes button[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+/* many sizes, or long names: as many rows as they need */
+.sizes.many{display:flex;flex-wrap:wrap;gap:8px 6px}
+.sizes.many button{flex:0 1 auto;min-width:40px;padding:2px 8px}
 .wearfoot{position:sticky;bottom:0;margin-top:auto!important;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:12px 0 16px;background:var(--panel)}
 .empty{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:8px;padding:32px 16px;border:1px dashed var(--line3);border-radius:10px;color:var(--mute);text-align:center}
 .empty svg{width:40px;height:40px;stroke-width:1.2}

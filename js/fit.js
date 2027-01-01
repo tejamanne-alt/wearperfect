@@ -46,6 +46,9 @@
     loose: { label: 'Loose', rank: 1 }, good: { label: 'Fits well', rank: 0 }
   };
 
+  /* The sizes of a garment in the order of its chart. An object would put 00 after 16. */
+  WP.sizesOf = (g, presentation) => g.order || Object.keys(g.sizes[presentation]);
+
   const bodyValue = (body, presentation, zone) => zone === 'bicep' ? body.upperArm : zone === 'chest' && presentation === 'female' ? body.bust : body[zone];
   const ZONE_LABEL = { chest: 'Chest', waist: 'Waist', hip: 'Hip', thigh: 'Thigh', bicep: 'Upper arm' };
 
@@ -64,20 +67,21 @@
     const zones = Object.keys(g.ease).filter(z => knows(z) && reaches(z)).map(zone => {
       const lo = g.ease[zone][0], hi = g.ease[zone][1];
       const b = bodyValue(body, presentation, zone), c = gm[zone];
+      const give = g.give && g.give[zone], stretch = give || g.stretch;   /* a ribbed edge opens up much further than the cloth above it */
       const ease = c - b, need = Math.max(0, -ease) / c;
       let state = 'good', counts = null;
-      if (need > g.stretch + 1e-9) state = 'wont';
+      if (need > stretch + 1e-9) state = 'wont';
       else if (ease < lo) {
-        counts = ease < 0 ? (need > g.stretch * 0.5 ? 'tight' : 'stretched') : 'snug';
+        counts = ease < 0 ? (need > stretch * 0.5 ? 'tight' : 'stretched') : 'snug';
         /* Under 1 cm short is about what a tape can tell apart, so it is worded gently.
            Choosing the best size still counts it in full. */
         state = ease > -1 ? 'snug' : counts;
       }
       else if (ease > hi) state = 'loose';
       penalty += { wont: 200, tight: 16, stretched: 7, snug: 3, loose: 3, good: 0 }[counts || state];
-      penalty += Math.abs(ease - lerp(lo, hi, clamp(offset, 0, 1))) * 0.25 + (state === 'loose' ? (ease - hi) * 0.4 : 0);
+      penalty += (give ? 0 : Math.abs(ease - lerp(lo, hi, clamp(offset, 0, 1))) * 0.25) + (state === 'loose' ? (ease - hi) * 0.4 : 0);
       const label = zone === 'chest' && presentation === 'female' ? 'Bust' : ZONE_LABEL[zone];
-      return { zone, label, body: b, garment: c, ease: +ease.toFixed(1), stretchUsed: need ? Math.round(need / g.stretch * 100) : 0, state };
+      return { zone, label, body: b, garment: c, ease: +ease.toFixed(1), stretchUsed: need ? Math.round(need / stretch * 100) : 0, state };
     });
     const notes = [], plain = [];
     if (knows('shoulder')) {
@@ -96,13 +100,13 @@
       else if (d < (g.kind === 'leggings' ? -14 : -4)) { plain.push('Legs are short.'); notes.push('Legs end ' + (-d).toFixed(1) + ' cm above your ankle bone.'); }
       penalty += Math.abs(d) * 0.3;
     }
-    if ((g.slot === 'full' && gm.length > body.inseam + body.torsoLength - 3) || (g.kind === 'skirt' && gm.length > body.inseam + body.torsoLength * 0.4 - 5)) { plain.push('It touches the floor.'); penalty += 2; }
+    if ((g.slot !== 'bottom' && gm.length > body.inseam + body.torsoLength - 3) || (g.kind === 'skirt' && gm.length > body.inseam + body.torsoLength * 0.4 - 5)) { plain.push('It touches the floor.'); penalty += 2; }
     const worst = zones.reduce((a, z) => WP.STATES[z.state].rank > WP.STATES[a].rank ? z.state : a, 'good');
     return { size, zones, notes, plain, worst, penalty, fits: worst !== 'wont' };
   };
 
   WP.recommendSize = function (g, body, presentation, preference) {
-    const all = Object.keys(g.sizes[presentation]).map(s => WP.evaluate(g, s, body, presentation, preference));
+    const all = WP.sizesOf(g, presentation).map(s => WP.evaluate(g, s, body, presentation, preference));
     const ok = all.filter(r => r.fits).sort((a, b) => a.penalty - b.penalty);
     return { best: ok[0] || null, all };
   };
@@ -206,10 +210,10 @@
      Folds have no room to be deeper than the cloth stands away from the body; then the outline gives way instead. */
   function useUp(list, folds) {
     const turns = 168, waves = Array.from({ length: turns }, (_, j) => WP.ripple(TAU * j / turns, folds));
-    const length = (rad, deep) => {
+    const length = (rad, deep, floor) => {
       let sum = 0, x0 = 0, z0 = 0;
       for (let j = 0; j <= turns; j++) {
-        const u = j % turns / turns * rad.length, i = Math.floor(u), r = lerp(rad[i], rad[(i + 1) % rad.length], u - i) + deep * waves[j % turns], th = TAU * j / turns, x = Math.cos(th) * r, z = Math.sin(th) * r;
+        const u = j % turns / turns * rad.length, i = Math.floor(u), flat = lerp(rad[i], rad[(i + 1) % rad.length], u - i), r = deep && floor ? Math.max(flat + deep * waves[j % turns], Math.min(flat, lerp(floor[i], floor[(i + 1) % rad.length], u - i))) : flat + deep * waves[j % turns], th = TAU * j / turns, x = Math.cos(th) * r, z = Math.sin(th) * r;
         if (j) sum += Math.hypot(x - x0, z - z0); x0 = x; z0 = z;
       }
       return sum;
@@ -220,7 +224,7 @@
       for (let turn = 0; turn < 40; turn++) {
         const round = length(rad, 0), room = c.deep ? Math.max(0, (round - c.skin) / TAU) + 0.5 : 0;
         if (round >= c.wants) { deep = 0; break; }
-        if (length(rad, room) >= c.wants) { let lo = 0, hi = room; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (length(rad, m) < c.wants) lo = m; else hi = m; } deep = hi; break; }
+        if (length(rad, room, c.floor) >= c.wants) { let lo = 0, hi = room; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (length(rad, m, c.floor) < c.wants) lo = m; else hi = m; } deep = hi; break; }
         const more = c.deep ? 1.01 : c.wants / round; rad = rad.map(v => v * more); deep = room;
         if (!c.deep) break;
       }
@@ -233,19 +237,22 @@
   const waistTop = f => f.y.waist - 2.5;
   function hemAt(g, gm, f) {
     if (g.kind === 'skirt') return clamp(waistTop(f) - gm.length, 9, waistTop(f) - 12);
-    const lowest = g.slot === 'full' ? 9 : f.I * (g.slot === 'outer' ? 0.2 : 0.6);
-    return clamp(f.y.neck - gm.length, lowest, f.y.chest - 14);
+    return clamp(f.y.neck - gm.length, 9, f.y.chest - 14);   /* as long as the chart says, down to the floor */
   }
+  /* A kurta is open at the sides, up to a little under the hips. */
+  WP.slitOf = (g, hemY, f) => g.kind === 'kurta' ? clamp((f.y.hip - 7 - hemY) * 0.8, 0, 30) : 0;
   /* How low trousers can be left out under a top: nothing shows above this. 0 when the top stands open. */
   WP.hemOf = function (g, size, shape, real, presentation) {
     const gm = g.sizes[presentation][size], f = WP.frame(shape, presentation);
-    return WP.evaluate(g, size, real, presentation).fits ? Math.min(f.y.waist, hemAt(g, gm, f) + 13) : 0;
+    return WP.evaluate(g, size, real, presentation).fits ? Math.min(f.y.waist, hemAt(g, gm, f) + 13 + WP.slitOf(g, hemAt(g, gm, f), f)) : 0;
   };
   /* Sizes that were only guessed are drawn as if they just go round, so a guess never looks like a bad fit. */
   function drawnSizes(g, size, real, presentation) {
     const gm = g.sizes[presentation][size];
-    if (!g.guessed || !g.guessed.length) return gm;
+    if (!g.give && (!g.guessed || !g.guessed.length)) return gm;
     const out = Object.assign({}, gm);
+    /* a ribbed edge is drawn opened up, as it is when it is worn */
+    Object.keys(g.give || {}).forEach(z => { const b = bodyValue(real, presentation, z); if (out[z]) out[z] = Math.max(out[z], Math.min(b + 1, out[z] * (1 + g.give[z]))); });
     g.guessed.forEach(z => { const b = ['chest', 'waist', 'hip', 'thigh', 'bicep'].includes(z) && bodyValue(real, presentation, z); if (b && out[z] !== undefined) out[z] = Math.max(out[z], b + 1); });
     return out;
   }
@@ -270,7 +277,7 @@
       const chestY = f.y.chest, waistY = f.y.waist, hipY = f.y.hip;
       const hemY = hemAt(g, gm, f), folds = WP.foldsIn(stuff);
       /* the bottom edge, then every place above it that the garment reaches */
-      const stops = [[hemY, full || skirt ? gm.hem : gm.hip]].concat([[hipY, gm.hip], [waistY, gm.waist], [chestY, gm.chest], [f.y.highChest, gm.chest * 0.985]].filter(q => q[1] && q[0] > hemY + 1));
+      const stops = [[hemY, gm.hem || gm.hip]].concat([[hipY, gm.hip], [waistY, gm.waist], [chestY, gm.chest], [f.y.highChest, gm.chest * 0.985]].filter(q => q[1] && q[0] > hemY + 1));
       const list = [];
       const top = skirt ? waistY + 1 : f.y.shoulder, rows = 40;
       const own = y => f.figure ? interp([[hipY, shape.hip], [waistY, shape.waist], [chestY, shape[chestKey]]], y) : 0;

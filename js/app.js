@@ -37,6 +37,7 @@
     longtee: '<path d="M8 4 4 7l-1.500 11 3 .5L7 11v9h10v-9l1.500 7.500 3-.5L20 7l-4-3c-1 2-7 2-8 0z"/>',
     vest: '<path d="M8 3c.5 3-.5 5-2.500 6.500V21h13V9.500C16.500 8 15.500 6 16 3h-2c0 4-4 4-4 0z"/>',
     sweater: '<path d="M8 4 4 7l-1.500 11 3 .5L7 11v9h10v-9l1.500 7.500 3-.5L20 7l-4-3c-1 2-7 2-8 0zM7 17.500h10M3 15.500l3 .5M21 15.500l-3 .5"/>',
+    kurta: '<path d="M8.500 3 4.500 5.500 2.500 15l2.500.5L7 9.500 6.500 21h11L17 9.500l2 6 2.500-.5-2-9.500-4-2.500c-1 1.500-6 1.500-7 0zM12 4.500v6.500M7 15.500v5.500M17 15.500v5.500"/>',
     jacket: '<path d="M8.500 3 4 6 2.500 18l3 .5L7 11v10h10V11l1.500 7.500 3-.5L20 6l-4.500-3L12 7zM12 7v14M9 15v3M15 15v3"/>',
     skirt: '<path d="M8 4h8v3l4 13H4L8 7zM8 7h8"/>',
     trousers: '<path d="M7 3h10l1 18h-4.500L12 9l-1.500 12H6zM7 6h10"/>',
@@ -96,10 +97,10 @@
   /* Clothes the person added come first, the newest on top. */
   const ownClothes = () => state.own.map(s => WP.garment(s.id)).filter(Boolean).reverse();
   const wearable = () => ownClothes().concat(WP.GARMENTS.filter(g => !g.only || g.only === state.presentation));
-  const sizesOf = g => Object.keys(g.sizes[state.presentation]), hasSizes = w => sizesOf(WP.garment(w.id)).length > 1;
+  const sizesOf = g => WP.sizesOf(g, state.presentation), hasSizes = w => sizesOf(WP.garment(w.id)).length > 1;
   const ONE = 'One size', sizeWord = size => size === ONE ? ONE : 'Size ' + size;
   const bestOf = g => WP.recommendSize(g, state.meas, state.presentation, state.pref).best;
-  const suggest = g => { const all = Object.keys(g.sizes[state.presentation]); return (bestOf(g) || { size: all[all.length - 1] }).size; };
+  const suggest = g => { const all = sizesOf(g); return (bestOf(g) || { size: all[all.length - 1] }).size; };
   /* Lengths are shown in the unit the person chose; everything is stored in cm. */
   const toUnit = v => Math.round((state.unit === 'in' ? v / IN : v) * 2) / 2;
   const fmt = (key, v) => {
@@ -343,6 +344,11 @@
   /* ---------- 3D ---------- */
   const stage = WP.createStage($('view'), placeMarkers);
   if (!stage) { $('nogl').hidden = false; document.querySelector('.tools').hidden = true; }
+  /* Pictures that could not be made in the meantime are made now. Should the memory never come back, one tap opens the page afresh. */
+  if (stage) {
+    stage.onBack(() => render());
+    $('view').addEventListener('webglcontextlost', () => setTimeout(function check() { if (!stage.lost()) return; if (document.hidden) return setTimeout(check, 2000); toast('The picture stopped.', 'Show it again', () => location.reload()); }, 4000));
+  }
   let dots = [];
   /* Each name sits beside its dot, on the outer side, so it covers neither the face nor the tape.
      A name that would land on another one, or on the Save button, moves down; a line leads back to the dot. */
@@ -426,7 +432,7 @@
       const now = state.sel && wornAs(state.sel);
       if (!now || !hasSizes(now)) { const first = wornList().find(hasSizes); state.sel = first ? first.id : null; }
       if (!state.sel) { state.comparing = false; return; }
-      const all = Object.keys(WP.garment(state.sel).sizes[state.presentation]);
+      const all = sizesOf(WP.garment(state.sel));
       if (state.cmpSizes.length !== 2 || !state.cmpSizes.every(x => all.includes(x))) {
         const at = all.indexOf(wornAs(state.sel).size);
         state.cmpSizes = at < all.length - 1 ? [all[at], all[at + 1]] : [all[at - 1], all[at]];
@@ -588,7 +594,7 @@
   function drawLooks() {
     clearTimeout(drawing);
     drawing = setTimeout(() => {
-      const a = state.view === 'saved' && stage && saved.filter(usable).find(x => !thumbs[lookKey(x)] && !waiting(templates.find(t => t.code === x.humanoid_template_id).presentation));
+      const a = state.view === 'saved' && stage && !stage.lost() && saved.filter(usable).find(x => !thumbs[lookKey(x)] && !waiting(templates.find(t => t.code === x.humanoid_template_id).presentation));
       if (!a) return;
       const t = templates.find(x => x.code === a.humanoid_template_id), real = Object.assign({}, t.defaults, a.measurements), s = WP.onFigure(t, WP.shapeFor(t, real));
       const outfit = {}, extras = (storedExtras(a) || []).filter(id => WP.accessory(id)), look = WP.lookWith(storedLook(a), extras);
@@ -609,11 +615,11 @@
     const p = extra ? 'male' : state.presentation, key = state.theme + p + id + (item.own ? JSON.stringify(item.own) : '');
     if (!thumbs[key]) {
       const t = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = extra ? t.defaults : WP.onFigure(t, t.defaults);
-      const size = !extra && (item.own ? (WP.recommendSize(item, t.defaults, p).best || { size: Object.keys(item.sizes[p])[0] }).size : 'M');
+      const size = !extra && (item.own ? (WP.recommendSize(item, t.defaults, p).best || { size: WP.sizesOf(item, p)[0] }).size : 'M');
       const parts = extra ? WP.buildAccessory(id, m, p, null, true) : WP.buildGarment(item, size, m, p, { strain: false });
       thumbs[key] = stage.itemShot(parts, extra ? SHOT[id][0] : 0, extra ? SHOT[id][1] : 0);
     }
-    return h('img', { src: thumbs[key], alt: '' });
+    return thumbs[key] ? h('img', { src: thumbs[key], alt: '' }) : blank();
   }
 
   /* ---------- Small pieces ---------- */
@@ -780,7 +786,7 @@
   /* ---------- Add your own clothes ---------- */
   const DYES = [['#34383f', 'Black'], ['#f1f1ee', 'White'], ['#8d939b', 'Grey'], ['#35507a', 'Dark blue'], ['#5b8fd0', 'Blue'], ['#4f8a63', 'Green'], ['#c4483e', 'Red'], ['#dfa0b2', 'Pink'], ['#8c3b5e', 'Plum'], ['#cbbfb0', 'Stone'], ['#6f4f3c', 'Brown']];
   let draft = null;   /* the form being filled in; sizes in cm, all the way round */
-  const newDraft = () => ({ id: null, kind: 'tee', cloth: 'jersey', ownCloth: false, color: '#5b8fd0', name: '', flat: true, many: false, of: 'cloth', size: '', vals: {}, text: '', more: false, at: null });
+  const newDraft = () => ({ id: null, kind: 'tee', cloth: 'jersey', ownCloth: false, color: '#5b8fd0', name: '', flat: true, many: false, of: 'cloth', size: '', vals: {}, text: '', asIs: false, said: {}, more: false, at: null });
   const openForm = d => { draft = d; state.guide = null; state.comparing = false; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
   const closeForm = () => { draft = null; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
   const placesOf = kind => WP.kind(kind).ask.concat(WP.kind(kind).more);
@@ -791,30 +797,45 @@
     const s = g.own, d = Object.assign(newDraft(), { id: s.id, kind: s.kind, cloth: s.cloth, ownCloth: true, color: s.color, name: s.name === WP.kind(s.kind).name ? '' : s.name, flat: !!s.flat, of: s.of, many: s.sizes.length > 1 || s.of === 'body' });
     draft = d;
     if (d.many) {
-      d.flat = false;
+      d.flat = false; d.asIs = true;   /* these numbers were checked when they were added */
       const keys = placesOf(s.kind).filter(k => s.sizes.some(r => r[k] !== undefined));
       d.text = [['Size'].concat(keys.map(k => WP.placeOf(s.kind, k).name))].concat(s.sizes.map(r => [r.size].concat(keys.map(k => boxValue(k, r[k]))))).map(r => r.join('\t')).join('\n');
     } else { d.size = s.sizes[0].size === ONE ? '' : s.sizes[0].size; d.vals = Object.assign({}, s.sizes[0]); delete d.vals.size; d.more = WP.kind(s.kind).more.some(k => d.vals[k] !== undefined); }
     openForm(d);
   }
-  /* The pasted chart in cm and all the way round, or null when nothing could be read. */
-  function chartRows() {
-    const got = WP.readChart(draft.text, draft.kind);
-    return got && got.rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === 'size' ? v : v * boxScale(k)])));
+  /* The pasted chart as it stands, and in cm and all the way round; null when nothing could be read. */
+  function readList() {
+    const got = WP.readChart(draft.text, draft.kind, state.unit);
+    return got && Object.assign(WP.fromChart(got, draft.kind, state.presentation, { unit: state.unit, flat: draft.flat, of: draft.of, asIs: draft.asIs }), { written: got.rows });
+  }
+  const placeName = key => WP.placeOf(draft.kind, key).name.toLowerCase();
+  /* What only the person can answer about the list, or null. */
+  const openQuestion = list => list.person && !draft.said.person ? 'person' : list.falls && !draft.said.falls ? 'falls' : null;
+  function aboutList(list, again) {
+    const ask = openQuestion(list), many = list.other.map(placeName), notes = [], first = text => text[0].toUpperCase() + text.slice(1);
+    if (many.length) notes.push(first(listed(many)) + (many.length > 1 || /s$/.test(many[0]) ? ' were' : ' was') + (draft.flat ? ' read as all the way round.' : ' read as lying flat.'));
+    if (list.sleeve) notes.push('The sleeve was measured from the back of the neck, so ' + (list.sleeve === 'left' ? 'it is left out.' : 'half of the shoulders was taken off.'));
+    const answer = (text, act) => h('button', { type: 'button', onclick: () => { act(); again(); } }, text);
+    return [notes.length ? h('p', { class: 'mute', id: 'chartNotes' }, notes.join(' ')) : null,
+      ask === 'person' ? h('div', { class: 'note asks', id: 'chartAsk' }, h('b', {}, 'Is this the size of the person?'), h('div', { class: 'row' }, answer('Yes, the person', () => { draft.of = 'body'; }), answer('No, the clothes', () => { draft.said.person = true; })))
+        : ask ? h('div', { class: 'note asks', id: 'chartAsk' }, h('b', {}, 'Size ' + list.falls.size + ' is smaller than size ' + list.falls.before + ' (' + placeName(list.falls.place) + '). Is that right?'),
+          h('div', { class: 'row' }, answer('Yes, it is right', () => { draft.said.falls = true; }))) : null];
   }
   /* Picks inch or cm and flat or round by what the chart says, or by how large its numbers are. */
   function readUnits() {
-    const got = WP.readChart(draft.text, draft.kind);
+    const got = WP.readChart(draft.text, draft.kind, state.unit);
     if (!got) return;
-    const first = WP.kind(draft.kind).ask[0], list = got.rows.map(r => r[first]).filter(Boolean).sort((a, b) => a - b), mid = list[list.length >> 1] || 0;
-    if (got.unit) state.unit = got.unit; else if (mid) state.unit = mid > 58 || (mid > 34 && first === 'waist' && draft.of === 'cloth') ? 'cm' : state.unit;
+    const first = WP.kind(draft.kind).ask[0], way = (got.says[first] || {}).way, list = got.rows.map(r => r[first]).filter(Boolean).sort((a, b) => a - b), mid = list[list.length >> 1] || 0;
+    state.unit = WP.guessUnit(got, draft.kind, state.unit);
     const round = mid * (state.unit === 'in' ? IN : 1);
-    if (mid && draft.of === 'cloth') draft.flat = round < (first === 'chest' ? 74 : 54);
+    /* between the two, the heading decides: a chest width, or a chest circumference */
+    const limit = first === 'chest' ? 74 : 54;
+    if (mid && draft.of === 'cloth') draft.flat = round < limit * (way === 'flat' ? 1.25 : way === 'round' ? 0.8 : 1);
   }
   const wrongSize = (kind, key, v) => { const p = WP.placeOf(kind, key); return v < p.min ? 'small' : v > p.max ? 'big' : null; };
   /* Says what is wrong with one size and, when the numbers look halved or doubled, offers to read them the other way. */
-  function complain(key, v, size) {
-    const how = wrongSize(draft.kind, key, v), other = draft.flat ? v / 2 : v * 2, swap = draft.of === 'cloth' && WP.PLACES[key].girth && !wrongSize(draft.kind, key, other);
+  function complain(key, v, size, other_) {
+    const how = wrongSize(draft.kind, key, v), other = draft.flat ? v / 2 : v * 2, swap = !other_ && draft.of === 'cloth' && WP.PLACES[key].girth && !wrongSize(draft.kind, key, other);
     const name = WP.placeOf(draft.kind, key).name.toLowerCase(), msg = 'Please check the ' + name + (size && size !== ONE ? ' of size ' + size : '') + '. It looks too ' + how + '.';
     if (swap) toast(msg + (draft.flat ? ' Is it all the way round?' : ' Is it measured flat?'), draft.flat ? 'All round' : 'Flat', () => { turnFlat(!draft.flat); render(); }); else toast(msg);
     const box = $('c-' + key); if (box) box.focus();
@@ -827,15 +848,16 @@
   }
   function submitOwn() {
     const k = WP.kind(draft.kind), first = k.ask[0], need = WP.placeOf(draft.kind, first).name.toLowerCase();
-    let rows;
+    let rows, list = null;
     if (draft.many) {
-      rows = (chartRows() || []).filter(r => r[first]);
+      list = readList(); rows = (list ? list.rows : []).filter(r => r[first]);
       if (!rows.length) return toast('No sizes found yet. The list needs a line for each size, with the ' + need + '.');
+      if (openQuestion(list)) { const box = $('chartAsk'); box.scrollIntoView({ block: 'center' }); box.querySelector('button').focus({ preventScroll: true }); return toast('First answer the question about the list.'); }
     } else {
       if (!draft.vals[first]) { const box = $('c-' + first); if (box) box.focus(); return toast('First type the ' + need + '.'); }
       rows = [Object.assign({ size: draft.size.trim() || ONE }, draft.vals)];
     }
-    for (const r of rows) for (const key of Object.keys(r)) if (key !== 'size' && wrongSize(draft.kind, key, r[key])) return complain(key, r[key], r.size);
+    for (const r of rows) for (const key of Object.keys(r)) if (key !== 'size' && wrongSize(draft.kind, key, r[key])) return complain(key, r[key], r.size, !!list && list.other.includes(key));
     const spec = { id: draft.id || 'own_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: draft.kind, cloth: draft.cloth, color: draft.color, name: draft.name, of: draft.many ? draft.of : 'cloth', flat: draft.flat, person: state.presentation, sizes: rows };
     const old = draft.id && wornAs(draft.id), g = shelve(spec);
     if (!g) return toast('These sizes could not be used. Please check them.');
@@ -872,18 +894,18 @@
   function chartBox() {
     const seen = h('div', { class: 'scroll', id: 'chartSeen' }), k = WP.kind(draft.kind), u = state.unit === 'in' ? 'inch' : 'cm';
     const show = () => {
-      const got = WP.readChart(draft.text, draft.kind);
+      const list = readList(), got = list && { rows: list.written };
       if (!draft.text.trim()) return seen.replaceChildren();
       if (!got) return seen.replaceChildren(h('p', { class: 'note' }, 'No sizes found yet. Start each line with the size, then its numbers. The first line says what they are.'));
       const keys = [...new Set(got.rows.flatMap(r => Object.keys(r)))].filter(key => key !== 'size');   /* in the order of the chart, to compare them easily */
       seen.replaceChildren(h('p', { class: 'mute' }, 'This is what was read, in ' + u + ':'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Size'), keys.map(key => h('th', {}, WP.placeOf(draft.kind, key).name)))),
-        h('tbody', {}, got.rows.map(r => h('tr', {}, h('td', {}, h('b', {}, r.size)), keys.map(key => h('td', {}, r[key] === undefined ? '–' : String(Math.round(r[key] * 100) / 100))))))));
+        h('tbody', {}, got.rows.map(r => h('tr', {}, h('td', {}, h('b', {}, r.size)), keys.map(key => h('td', {}, r[key] === undefined ? '–' : String(Math.round(r[key] * 100) / 100))))))), ...aboutList(list, render).filter(Boolean));
     };
     show();
     const usual = state.presentation === 'female' ? k.f : k.m;
     const example = [['Size'].concat(k.ask.map(key => WP.placeOf(draft.kind, key).name))].concat(['S', 'M', 'L'].map((size, i) => [size].concat(k.ask.map(key => Math.round((usual[key] + (i - 1) * (k.step[key] || 0)) / boxScale(key))))));
-    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => { draft.text = e.target.value.slice(0, 8000); show(); },
-      onpaste: () => setTimeout(() => { draft.text = area.value.slice(0, 8000); readUnits(); render(); }, 0) });
+    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => { draft.text = e.target.value.slice(0, 8000); draft.said = {}; show(); },
+      onpaste: () => setTimeout(() => { draft.text = area.value.slice(0, 8000); draft.asIs = false; draft.said = {}; readUnits(); render(); }, 0) });
     area.value = draft.text;
     return [h('p', { class: 'mute' }, 'Copy the size table from the shop’s page and paste it here, or type it.'), area, seen];
   }
@@ -903,7 +925,7 @@
         unitChoice(),
         draft.many ? h('div', { class: 'ask' }, h('h3', {}, 'The numbers are the size of'), seg('The numbers are the size of', [['cloth', 'The clothes'], ['body', 'The person']], draft.of, v => { draft.of = v; render(); })) : null,
         flat, draft.many ? chartBox() : sizeBoxes(),
-        draft.many ? null : h('label', { class: 'ask' }, h('h3', {}, 'Size on the label (you can skip this)'), h('input', { type: 'text', id: 'c-label', maxlength: 8, placeholder: 'M', value: draft.size, oninput: e => { draft.size = e.target.value; } })),
+        draft.many ? null : h('label', { class: 'ask' }, h('h3', {}, 'Size on the label (you can skip this)'), h('input', { type: 'text', id: 'c-label', maxlength: WP.LONGEST_SIZE, placeholder: 'M', value: draft.size, oninput: e => { draft.size = e.target.value; } })),
         h('div', { class: 'ask' }, h('h3', {}, 'Colour'), swatches),
         h('label', { class: 'ask' }, h('h3', {}, 'Name (you can skip this)'), h('input', { type: 'text', id: 'c-name', maxlength: 24, placeholder: k.name, value: draft.name, oninput: e => { draft.name = e.target.value; } })),
         h('button', { type: 'submit', class: 'primary big', id: 'addSave' }, known_ ? 'Save the changes' : 'Put it on'),
@@ -912,7 +934,8 @@
 
   /* ---------- Clothes tab: one tile per item, with everything about it inside ---------- */
   function sizePicker(g, rec, w) {
-    return h('div', { class: 'sizes', role: 'group', 'aria-label': g.name + ' size' }, rec.all.map(x => {
+    const names = rec.all.map(x => x.size), long = Math.max(...names.map(n => n.length));
+    return h('div', { class: 'sizes' + (names.length > 7 || (long > 4 && names.length > 2) ? ' many' : ''), role: 'group', 'aria-label': g.name + ' size' }, rec.all.map(x => {
       const best = rec.best && rec.best.size === x.size;
       const say = 'Size ' + x.size + ', ' + WP.STATES[x.worst].label + (best ? ', best for you' : '');
       return h('button', { type: 'button', class: best ? 'best' : null, 'data-size': x.size, title: say, 'aria-label': say, 'aria-pressed': String(!!w && w.size === x.size),

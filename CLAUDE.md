@@ -54,7 +54,14 @@ always equals the chart. Worn order is bottom, top or dress, then `outer`: each 
 one inside it, and `WP.underneath` leaves out what is covered.
 
 A garment someone adds is a plain record (`g.own`) that goes through `WP.cleanSpec` every time it is read, because
-it may come from storage or a shared look. Its `guessed` measurements are drawn but never judged.
+it may come from storage or a shared look. Its `guessed` measurements are drawn but never judged. List its sizes with
+`WP.sizesOf`, never with `Object.keys`, which puts size 00 after 16.
+
+A pasted chart goes through two steps. `WP.readChart` finds the numbers as written and never changes them; when a heading
+appears twice, the plainest name wins. `WP.fromChart` turns them into cm and all the way round, one place at a time
+against its neighbours, and returns what it changed (`other`, `sleeve`) and what the person must answer (`person`,
+`falls`). `asIs` skips all that for a chart opened again with "Change", because those numbers were settled before.
+A sweater's ribbed bottom edge opens up much further than its cloth (`give`).
 
 ## How the screen works
 `render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
@@ -93,7 +100,7 @@ After changing body type values in `js/body.js`, regenerate the seed file:
 - This repository is public. Never commit keys, tokens or personal details.
 - Garments never enlarge to fit a body. A shortfall under 1 cm reads "A bit tight".
 
-## State at handoff (31 December 2026)
+## State at handoff (1 January 2027)
 Logic checks, the browser walk-through and the database checks pass. Every body type gets a size
 in every garment and recommends itself from its own height and weight. All figures are drawn at
 one scale (`FRAME_HEIGHT` in `js/scene.js`), so height differences show. Not yet tried on a real
@@ -103,10 +110,14 @@ The owner also has a private copy hosted as a Claude artifact. Changes here do n
 Outside that host, saved looks stay in the browser and the shared staff library is unavailable.
 Photo works everywhere: phones open the share sheet (Save Image), computers download the picture.
 
+When a phone takes the graphics memory back, three.js restores itself but draws nothing, so `js/scene.js` draws on
+`webglcontextrestored`, and also when the page is shown again. If the memory stays away, a button reloads the page.
+
 ## Known issues
 - After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
   moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step. With a jacket over a shirt
   and trousers the cutting takes about 0.4 s.
+- When a top is so small that it stands open over trousers, a few specks of skin show under the trouser band.
 
 ## Online
 https://wearperfect.vercel.app is the Vercel project `wearperfect` (team `astralumen`). It is NOT linked to

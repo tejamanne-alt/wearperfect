@@ -179,6 +179,15 @@
       },
       sleeve: (colour, cloth, long, h) => long ? longSleeve(colour, cloth, h, true) : shortSleeve(colour, cloth)
     },
+    kurta: {   /* long and plain: no pocket, a narrow turned-up edge */
+      body(colour, cloth) {
+        const w = 112, h = 104, [c, r] = paper(w, h, colour, cloth);
+        hang(r, 56, h, 37, cloth); stitched(c, r, w, 2.4, 0.5); sideSeams(c, r, w, h, '.2)');
+        c.line([[56, 92], [112, 92]], 0.28, DARK + '.2)'); r.seam(56, 92, 112, 92, 0.3, 0.1);
+        return [c, r];
+      },
+      sleeve: (colour, cloth, long, h) => { const s = sleeve(colour, cloth, long, h); if (long) stitched(s[0], s[1], 38, 2.4, 0.5); return s; }
+    },
     jacket: {
       body(colour, cloth) {
         const w = 112, h = 74, [c, r] = paper(w, h, colour, cloth);

@@ -174,6 +174,10 @@
       return { cx, cz, deep: lerp(list[i - 1].deep || 0, list[i].deep || 0, t), gap: lerp(list[i - 1].gap, list[i].gap, t), most: lerp(list[i - 1].most || 0, list[i].most || 0, t), rad: th => {
         const u = ((th / TAU) % 1 + 1) % 1 * n, j = Math.floor(u) % n, k = u - Math.floor(u), j1 = (j + 1) % n;
         return lerp(a.rad[j] * (1 - k) + a.rad[j1] * k, b.rad[j] * (1 - k) + b.rad[j1] * k, t);
+      }, floor: th => {   /* the nearest the cloth may come, also in the hollow of a fold */
+        const p = list[i - 1].floor, q = list[i].floor; if (!p || !q) return 0;
+        const u = ((th / TAU) % 1 + 1) % 1 * n, j = Math.floor(u) % n, k = u - Math.floor(u), j1 = (j + 1) % n;
+        return lerp(p[j] * (1 - k) + p[j1] * k, q[j] * (1 - k) + q[j1] * k, t);
       } };
     };
   }
@@ -185,7 +189,7 @@
       const yy = lerp(hemY, low, i / steps), o = at(yy), fall = Math.pow(clamp((low - yy) / (low - hemY), 0, 1), 1.6) * wave;
       rows.push(Array.from({ length: turns }, (_, j) => {
         const th = TAU * j / turns, fold = o.deep ? ripple(th, folds) : 0;
-        const r = o.rad(th) - (i > steps ? 0.12 : 0) + o.deep * fold + fall * (1 + 0.6 * Math.sin(th * 7 + 0.8) + 0.4 * Math.sin(th * 4 - 1.3));
+        const r = (o.deep ? Math.max(o.rad(th) + o.deep * fold, Math.min(o.rad(th), o.floor(th))) : o.rad(th)) - (i > steps ? 0.12 : 0) + fall * (1 + 0.6 * Math.sin(th * 7 + 0.8) + 0.4 * Math.sin(th * 4 - 1.3));
         dark.push(1 - 0.2 * Math.max(0, -fold) * o.deep / (o.deep + 1.2));
         return [o.cx + Math.cos(th) * r, yy, o.cz + Math.sin(th) * r];
       }));
@@ -345,6 +349,7 @@
     vest: { neck: { side: 0.2, front: 9.5, back: 3 }, band: 1.1, hemWave: 0.7 },
     shirt: { neck: { side: 0.9, front: 5, back: 0.4 }, open: 8.5, placket: 1.6, cuff: 5.6, tail: 5, hemWave: 0.5, collar: true },
     sweater: { neck: { side: 1.3, front: 4.4, back: 0.3 }, band: 2.8, hemWave: 0.2 },
+    kurta: { neck: { side: 0.9, front: 4.4, back: 0.4 }, open: 6, placket: 1.7, partway: 27, hemWave: 0.3, collar: true, stand: true },
     jacket: { neck: { side: 1.1, front: 4.6, back: 0.2 }, open: 12, placket: 2, hemWave: 0.3, collar: true, coat: true },
     dress: { neck: { side: 0.2, front: 8.5, back: 1.8 }, band: 1.1, hemWave: 0.5 }
   };
@@ -392,10 +397,12 @@
     const fromFront = (x, yy, z) => { const o = at(yy); return { a: Math.atan2(x, z - o.cz), r: Math.hypot(x, z - o.cz) }; };
     const gaping = list.some(c => c.gap > 0.02);
     /* Skin that is well inside the cloth is not drawn, so it can never show through. */
-    const hemEnd = hemY + 4 + (cut.tail || 0), armLine = armhole({ v: { [ARM]: 0 } });
+    const slit = WP.slitOf(g, hemY, f), hemEnd = hemY + 4 + (cut.tail || 0) + slit, armLine = armhole({ v: { [ARM]: 0 } });
     /* `near` is for clothes worn under this one: they stop being drawn closer to its edges than the skin does. */
     const covers = (x, yy, z, part, near) => {
       if (part) return !!g.sleeve && (end - armT([x, yy, z], part === 1 ? 1 : -1)) * total > (near ? -0.3 : 3);
+      /* next to a slit there is something to see, further in there is not */
+      if (slit && near && yy > hemY + 2 && yy < hemEnd && Math.abs(z - at(yy).cz) > 6) return true;
       if (yy < hemEnd - (near ? 2.5 : 0) || neckline(x, yy, z) < 0.6) return false;
       if (cut.open && z > neckZ && yy > vee - 1 && Math.abs(x) < (yy - vee) * 0.34 + 0.9) return false;
       if (gaping) { const q = fromFront(x, yy, z); if ((Math.abs(q.a) - open(yy) / 2) * q.r < 3) return false; }
@@ -470,16 +477,18 @@
     };
     let [front, rear] = split(body, (x, yy, z) => z - at(yy).cz, true);
     front.cut = []; rear.cut = [];
+    if (slit) [front, rear] = [front, rear].map(m => { const open_ = split(m, (x, yy, z) => Math.abs(z - at(yy).cz) - (hemY + slit - yy) * 0.045); add(edge(open_, 0.35), 'slit_edge'); add(seam(open_, 0.2, 0.75), 'slit_seam'); open_.cut = []; return open_; });
     if (cut.band) {
       const far = farFrom(rim), lowRim = Math.min(...rim.map(q => q[1])) - cut.band - 1, band = m => { const [main, strip] = split(m, (x, yy, z) => yy < lowRim ? 9 : far(x, yy, z) - cut.band, true); trim(strip, 0.16, 0.95, 'neckband'); return main; };
       front = band(front); rear = band(rear);
     }
     if (cut.placket) {
-      const [main, strip] = splitHalves(front, () => (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return Math.abs(x) - cut.placket; const q = fromFront(x, yy, z); return (Math.abs(q.a) - half) * q.r - cut.placket; });
+      const ends = cut.partway ? topY - cut.partway : -1e9;   /* some open only down to the chest */
+      const [main, strip] = splitHalves(front, () => (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return Math.max(Math.abs(x) - cut.placket, ends - yy); const q = fromFront(x, yy, z); return Math.max((Math.abs(q.a) - half) * q.r - cut.placket, ends - yy); });
       front = main;
       add(place(lifted(strip, 0.18), true), 'placket', { panel: 'body' }); add(edge(strip, 0.2), 'placket_edge'); add(seam(strip, 0.16, 0.7), 'placket_seam');
       /* a coat of wool or cotton has a few large buttons, any other jacket a zip */
-      const zip = cut.coat && !['wool', 'cotton', 'linen', 'knit', 'denim', 'sdenim'].includes(stuff.id), few = cut.coat ? 4 : 6, bottom = hemY + Math.min(cut.coat ? 14 : 9, (vee - hemY) * 0.3);
+      const zip = cut.coat && !['wool', 'cotton', 'linen', 'knit', 'denim', 'sdenim'].includes(stuff.id), few = cut.partway || cut.coat ? 4 : 6, bottom = cut.partway ? ends + 2.5 : hemY + Math.min(cut.coat ? 14 : 9, (vee - hemY) * 0.3);
       if (zip) add(shaded(lifted(split(strip, (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return 0.42 - Math.abs(x); const q = fromFront(x, yy, z); return 0.5 - (Math.abs(q.a) - half) * q.r; }), 0.16), 1), 'zip', { plain: true, colour: '#83888f' });
       const spots = [], step = (vee - 1 - bottom) / (few - 1);
       for (let i = 0; i < (zip ? 0 : few); i++) {
@@ -491,7 +500,7 @@
     }
     add(place(front, true), 'front', { panel: 'body' });
     add(place(rear, false), 'back', { panel: 'body' });
-    if (cut.collar) add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY), 'collar', { plain: true });
+    if (cut.collar) add(collar(f, rim, split(trunkTop, (x, yy) => yy - vee - 4 + 9 * (Math.abs(x) > 14)), neckZ, topY, cut.stand), 'collar', { plain: true });
 
     if (g.sleeve) {
       if (sleeveEnds) add(edge(sleeveEnds, thick - 0.05), 'sleeve_edge', { zone: 'bicep' });
@@ -516,8 +525,9 @@
     return Object.assign(finish(parts, g, opts, zones), { covers, collar: !!cut.collar, armGirthAt: t => g.sleeve && t < end ? sleeveGirth(t) : 0 });
   };
 
-  /* A shirt collar: a stand round the neck, folded over into a leaf with two points at the front. */
-  function collar(f, rim, cloth, neckZ, topY) {
+  /* A shirt collar: a stand round the neck, folded over into a leaf with two points at the front.
+     With `stand` it is only the stand, as on a kurta. */
+  function collar(f, rim, cloth, neckZ, topY, stand) {
     const turn = q => Math.atan2(q[0], q[2] - neckZ), sorted = rim.slice().sort((a, b) => turn(a) - turn(b)), start = 0.24, n = 57;
     const pick = a => {
       let i = 1; while (i < sorted.length - 1 && turn(sorted[i]) < a) i++;
@@ -551,6 +561,11 @@
       rows[2].push([fold[0] + out[0] * 0.3, yTop + 0.28, fold[2] + out[2] * 0.3]);
       [0.12, 0.4, 0.7, 1].forEach((k, j) => rows[3 + j].push(drop(k)));
     });
+    if (stand) {
+      /* straight up or leaning in, never outwards */
+      const low = rows[0], high = rows[1].map((q, i) => { const b = low[i], k = Math.min(1, Math.hypot(b[0], b[2] - neckZ) * 0.985 / (Math.hypot(q[0], q[2] - neckZ) || 1)); return [q[0] * k, q[1], neckZ + (q[2] - neckZ) * k]; }), out = way.map(a => [Math.sin(a), 0, Math.cos(a)]), at = (k, by) => low.map((b, i) => [0, 1, 2].map(e => lerp(b[e], high[i][e], k) + out[i][e] * by));
+      return sheet([at(0.06, 0.1), at(0.96, 0), at(1, 0.16), at(0.96, 0.34), at(0.5, 0.42), at(0, 0.5)], false);
+    }
     const m = sheet(rows, false);
     for (let j = 0; j < n; j++) { m.v[j * N + SHADE] = 0.7; m.v[(6 * n + j) * N + SHADE] = 0.9; }
     return m;
@@ -677,9 +692,17 @@
     const gaping = list.some(c => c.gap > 0.02);
     /* for what is worn over them: one line round both legs */
     const seatC = yy => { const o = at(yy); let sum = 0; for (let i = 0; i < 48; i++) { const a = TAU * i / 48, b = TAU * (i + 1) / 48, r = o.rad(a), s = o.rad(b); sum += Math.hypot(Math.cos(a) * r - Math.cos(b) * s, Math.sin(a) * r - Math.sin(b) * s); } return sum; };
+    /* for a long coat or kurta over them: how far out the two legs reach, all the way round */
+    const outline = yy => {
+      if (yy < hemY || yy > I - 1) return null;
+      const body = f.skirtRing(yy), turns = body.rad.length, far = new Array(turns).fill(0);
+      [1, -1].forEach(side => { const ring = ringOf(side, yy); ring.forEach((p, i) => { const q = ring[(i + 1) % n]; for (let t = 0; t < 1; t += 0.25) {
+        const x = lerp(p[0], q[0], t) - (body.cx || 0), z = lerp(p[2], q[2], t) - body.cz, j = Math.round(((Math.atan2(z, x) / TAU) % 1 + 1) % 1 * turns) % turns; far[j] = Math.max(far[j], Math.hypot(x, z)); } }); });
+      return far;
+    };
     const girthAt = yy => yy < hemY || yy > waist ? 0 : yy >= I - 1 ? seatC(yy) : legC(yy).round + 4 * Math.abs(f.legCentre(1, yy)[0]);
     return Object.assign(finish(parts, g, opts, [['thigh', I + 1.5], ['hip', (y.hip + y.waist) / 2], ['waist', 1e9]]),
-      { girthAt, covers: (x, yy, z, part) => !part && yy > hemY + (short ? 4 : 3) && yy < Math.min(waist, opts.covered || waist) - 3 && !(gaping && yy > I - 2 && z > 0) });
+      { girthAt, outline, covers: (x, yy, z, part) => !part && yy > hemY + (short ? 4 : 3) && yy < Math.min(waist, opts.covered || waist) - 3 && !(gaping && yy > I - 2 && z > 0) });
   };
   /* Clothes without the parts that are well inside whatever is worn over them. */
   WP.underneath = (parts, over) => parts.map(part => {
