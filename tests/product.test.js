@@ -70,6 +70,14 @@ for (const tone of ['#f0cdb4', '#c98f6c', '#8a5a40', '#573e3a', '#4a3029']) {
 }
 assert.strictEqual(WP.guessDots(person({ top: '#2f7d4f', hair: '#5a4030', back: true }), 'tee', null).back, true, 'brown hair is no face');
 /* a print keeps its place and its side, and stays off the sleeves */
+/* A long kurta: whole, cut in two by crossed arms in a cropped photo, and as a piece of cloth on a card. The whole one must win, large or small. */
+const scene = at => { const data = new Uint8ClampedArray(300 * 400 * 4); for (let y = 0; y < 400; y++) for (let x = 0; x < 300; x++) data.set([...(at(x, y) || [232, 226, 208]), 255], (y * 300 + x) * 4); return { data, w: 300, h: 400 }; };
+const inBox = (x, y, x0, x1, y0, y1) => x >= x0 && x < x1 && y >= y0 && y < y1, navy = [54, 69, 111], bare = [201, 143, 108], hairs = [28, 20, 16], headAt = (x, y, cx, cy, r) => Math.hypot(x - cx, (y - cy) * 0.8) < r ? (y < cy - r * 0.5 ? hairs : bare) : null;
+const standing = scene((x, y) => inBox(x, y, 122, 178, 78, 210) ? navy : inBox(x, y, 130, 170, 210, 360) ? [245, 245, 245] : headAt(x, y, 150, 55, 18) || (inBox(x, y, 143, 157, 65, 80) ? bare : null));
+const crossed = scene((x, y) => inBox(x, y, 50, 250, 215, 250) ? bare : inBox(x, y, 70, 230, 110, 400) ? navy : headAt(x, y, 150, 60, 40) || (inBox(x, y, 132, 168, 80, 112) ? bare : null));
+const card = scene((x, y) => inBox(x, y, 30, 270, 30, 140) ? navy : inBox(x, y, 60, 240, 200, 206) ? [40, 40, 40] : null);
+const likes = [standing, crossed, card].map(i => WP.guessDots(i, 'kurta', '#36456f'));
+assert(likes[0].like > likes[1].like && likes[0].like > likes[2].like, 'the whole kurta is the best photo: ' + likes.map(d => d.like)); assert(!likes[0].back && !likes[1].back && !likes[2].back, 'none of them is a back');
 const print = (x, y) => x > 170 && x < 200 && y > 130 && y < 160 ? [250, 220, 40] : null, shirt = person({ top: '#1f4d8a', paint: print }), side = WP.cutPhoto(shirt, WP.guessDots(shirt, 'tee', null), 'tee');
 const yellow = []; for (let y = 0; y < 50; y++) for (let x = 0; x < 50; x++) { const c = px(side.side, (x + 0.5) / 50, (y + 0.5) / 50); if (c[0] > 180 && c[2] < 120) yellow.push([x / 50, y / 50]); }
 assert(yellow.length > 15, 'the print is there'); assert(yellow.every(p => p[0] > 0.55 && p[0] < 0.95 && p[1] < 0.6), 'on its own side, high up'); for (let i = 0; i < side.tile.data.length; i += 4) assert(!(side.tile.data[i] > 150 && side.tile.data[i + 2] < 110), 'the plain patch has no piece of it');

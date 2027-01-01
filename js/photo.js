@@ -269,7 +269,9 @@
     /* Hands or arms in front of the clothes would end up on them, so another photo is better. */
     let inside = 0, bare = 0; if (!skin(mid3(best.cells))) for (let y = Math.round(y0 + tall * 0.15); y < y1; y++) for (let x = Math.round(Math.max(0, cTop - wide * 0.45)); x < Math.min(w, cTop + wide * 0.45); x++) { inside++; if (!back[y * w + x] && skin(lab[y * w + x])) bare++; }
     const turned = Math.abs(middle - cTop) / wide;
-    return Object.assign(dots, { like: good * (1 - turned) * (1 - Math.min(0.5, bare / Math.max(1, inside) * 5)), back: cut <= 0.12 && head > wide * tall * 0.03 && face < head * 0.46 });
+    /* Far too short for its kind: crossed arms or the edge cut it in two, or it is a piece of cloth on a card. */
+    const entire = tall / (low[1] - low[0]) > 0.65 * FLAT[kind][1] / FLAT[kind][0];
+    return Object.assign(dots, { like: good * (entire ? 1 : 0.3) * (1 - turned) * (1 - Math.min(0.5, bare / Math.max(1, inside) * 5)), back: entire && cut <= 0.12 && head > wide * tall * 0.03 && face < head * 0.46 });
   };
   WP.goodDots = d => Array.isArray(d) && (d.length === 4 || d.length === 5) && d.every(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && v >= 0 && v <= 1)) ? d.map(p => p.map(v => Math.round(v * 1e4) / 1e4)) : null;
 

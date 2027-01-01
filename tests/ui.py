@@ -648,13 +648,13 @@ async def shop(b):
     CDN = 'https://cdn.lumo-shop.com/'; CHART = 'Size\tChest (in)\tLength (in)\nS\t40\t27\nM\t42\t28\nL\t44\t29'
     full = {'link': 'https://www.lumo-shop.com/p/river-tee', 'site': 'lumo-shop.com', 'title': 'River <img src=x onerror="window.bad=1"> Tee', 'brand': 'Lumo', 'shop': 'Lumo', 'price': {'amount': 1299, 'coin': 'INR'}, 'colour': 'Blue', 'material': '100% Cotton', 'category': 'T-Shirts', 'person': 'male',
             'sizes': ['L', 'S', 'M'], 'about': '', 'details': [['Fit', 'Regular'], ['Wash', '<b>Cold</b>']], 'lines': [], 'photos': [{'url': CDN + 'front.png', 'alt': 'Front'}, {'url': CDN + 'back.png', 'alt': 'Back'}, {'url': CDN + 'gone.png', 'alt': ''}], 'charts': [CHART]}
-    answer = {'now': full, 'status': 200, 'type': 'application/json', 'wait': 0}
+    answer = {'now': full, 'status': 200, 'type': 'application/json'}; may_answer = asyncio.Event(); may_answer.set()
     async def start(w=1440, h=1000, **more):
         pg = await open_page(b, w, h, errors, claude=False, **more)
         async def api(r):
             asked.append(r.request.url)
             if 'photo=' in r.request.url: return await r.fulfill(status=502, content_type='application/json', body='{"problem":"gone"}')
-            await asyncio.sleep(answer['wait'])
+            await may_answer.wait()
             await r.fulfill(status=answer['status'], content_type=answer['type'], body=json.dumps(answer['now']))
         async def cdn(r):
             asked.append(r.request.url + ' ' + str(r.request.headers.get('referer')))
@@ -677,12 +677,12 @@ async def shop(b):
     LINK = 'Look at this https://www.lumo-shop.com/p/river-tee?utm_source=share&size=m'
 
     # a shop that can be read, with a size table and photos
-    await click('#addOwn'); answer['wait'] = 0.6
+    await click('#addOwn'); may_answer.clear()   # the shop answers only when the test has looked at the waiting form
     await click('#readLink', 200); check('an empty link is asked for', 'paste the link' in await T('#toast'), await T('#toast'))
     await pg.fill('#shopLink', 'a nice shirt'); await click('#readLink', 200); check('words without a link are not sent', 'No link' in await T('#toast') and not asked, await T('#toast'))
     await pg.fill('#shopLink', LINK); await click('#readLink', 150)
     check('it says that it is reading', 'Reading' in await T('#shopSaid') and await pg.is_disabled('#readLink'), await T('#shopSaid'))
-    await click('#addSave', 200); check('nothing is added while it reads', 'still being read' in await T('#toast') and await count('#addForm') == 1)
+    await click('#addSave', 200); check('nothing is added while it reads', 'still being read' in await T('#toast') and await count('#addForm') == 1); may_answer.set()
     await pg.wait_for_selector('.dots', timeout=30000); await wait(2500)
     check('only the link is sent, without what follows people around', asked[0].endswith('page=https%3A%2F%2Fwww.lumo-shop.com%2Fp%2Friver-tee%3Fsize%3Dm') and sum('page=' in a for a in asked) == 1, asked[0])
     check('the shop does not learn where its photos are used', all(a.endswith(' None') for a in asked if a.startswith(CDN)), str(asked[1:3]))
@@ -715,7 +715,12 @@ async def shop(b):
     await pg.screenshot(path=str(OUT / 'shop-back.png'))
     spec = (await stored())[0]; check('the photo is not in the list of sizes', len(json.dumps(spec)) < 2000 and await kept() == [spec['photo']], json.dumps(spec)[:200])
     # the next visit, and a change
-    await pg.reload(); await wait(4000); check('the photo is still there on the next visit', await seen('yellow') > 60, str(await seen('yellow')))
+    await pg.reload(); await wait(2000); again = 0
+    for _ in range(40):   # a slow computer needs longer to draw it
+        again = await seen('yellow')
+        if again > 60: break
+        await wait(500)
+    check('the photo is still there on the next visit', again > 60, str(again))
     await click('[data-step="2"]', 800); await click(tile + ' [data-change]', 2500)
     check('its photos and dots come back to be changed', await count('.shot[data-pic]') == 2 and await count('.grip') == 5 and 'Lumo' in await T('#found') and await count('#shopLink') == 0)
     await click('#addSave', 1500); check('saving without a change keeps the photo', (await stored())[0] == spec)

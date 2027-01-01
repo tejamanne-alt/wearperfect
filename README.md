@@ -89,10 +89,12 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 - Product links: on 1 January 2027 the page reader was tried from a private test copy on Vercel. It read products of
   Snitch, Fabindia, Everlane and Allbirds: name, price, photos and sizes each time, and a size table at Fabindia and for
   one Everlane dress. Myntra's robots.txt refuses it, and so did Gant (India) from the developer's computer: for those the
-  photos and words have to be added by hand.
+  photos and words have to be added by hand. The same day it went online, and a Fabindia kurta was added on the real site
+  in headless Chrome, from the link to the figure.
 - Photos were tried on 49 product photos of ten garments from those four shops, never stored here. In the 34 looked at one
   by one the clothes were found each time, once with the neck too high. All six photos from behind were told from the
-  fronts; two close-ups were taken for a back, so the app uses a back only when it also shows the whole garment well. The
+  fronts; two close-ups were taken for a back, so the app uses a back only when it also shows the whole garment well. A
+  cropped photo with crossed arms once won over the whole front; a shape far too short for its kind now counts for little. The
   tests draw their own photos, with people from very light to very dark skin.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the

@@ -1038,7 +1038,7 @@
     }
     d.looking = false;
     if (!d.sides.front) {
-      const best = list => list.map((x, i) => Object.assign({ score: x.like * 0.97 ** i }, x)).sort((a, b) => b.score - a.score)[0];
+      const best = list => list.map((x, i) => Object.assign({ score: x.like * 0.94 ** i }, x)).sort((a, b) => b.score - a.score)[0];
       const fronts = seen.filter(x => !x.back), front = best(fronts.length ? fronts : seen), back = fronts.length && WP.photoCovers(d.kind) && best(seen.filter(x => x.back && x.like > front.like * 0.6));   /* a close-up is no back */
       if (front) { useFor(d, 'front', front.p, front.dots); d.picked = true; }
       if (back && !d.sides.back) useFor(d, 'back', back.p, back.dots);
