@@ -33,8 +33,10 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   judged. Jackets and coats go over everything else.
   Shop charts come in many shapes, so the app reads both units in one cell (20.5" (52.0 cm)), parts of an inch,
   sizes across the top or down the side, and charts that mix flat and round places. A sleeve measured from the back of
-  the neck is made shorter by half the shoulders, or left out. It says what it did, and asks when only the person can
-  know: when the numbers look like a person and not like clothes, or a size is smaller than the one before. The clothes stay in the browser
+  the neck is made shorter by half the shoulders, or left out. When two sizes share the same letters, both names are
+  shown ("XL 12", "XL 14"), so no size is lost. It says what it did, and asks when only the person can know: when the
+  numbers look like a person and not like clothes, when a sleeve could be a short one measured from the neck or a longer
+  one measured from the shoulder, or when a size is smaller than the one before. The clothes stay in the browser
   (`wearperfect.own`), and a saved look carries its own copy.
   Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
   Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and

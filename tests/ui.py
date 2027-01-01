@@ -560,6 +560,27 @@ async def charts(b):
     check('a size smaller than the one before is asked about', 'Size XS is smaller than size XXS (waist)' in await T('#chartAsk'), await T('#chartSeen'))
     check('flat and round in one chart is noticed and said', 'Hips and bottom edge were read as all the way round' in await T('#chartNotes'), await T('#chartNotes'))
     await click('#chartAsk button'); await click('#addBack')
+    # the same letters for two sizes, and a short sleeve that may have been measured from the neck
+    us = ['0', '2', '4', '6', '8', '10', '12', '14', '16', '18', '20']; abc = ['XS', 'XS', 'S', 'S', 'M', 'L', 'XL', 'XL', '1X', '1X', '2X']; bust = [32, 33, 34, 35, 36, 38, 40, 42, 44, 46, 48]
+    await paste('longtee', '\n'.join('\t'.join(map(str, r)) for r in [['Size'] + us, ['Alpha'] + abc, ['Bust'] + [b + 4 for b in bust], ['Length'] + [24 + i / 4 for i in range(11)]]))
+    check('two sizes with the same letters both stay', [r.rsplit(' ', 2)[0] for r in await rows()] == [f'{a} {n}' for a, n in zip(abc, us)], str(await rows()))
+    await click('#addSave', 1300)
+    shown = await pg.eval_on_selector_all('.tile.on[data-tile^=own_]:has-text("Long-sleeve") [data-size]', 'x => x.map(e => e.dataset.size)')
+    check('and both can be chosen', shown == [f'{a} {n}' for a, n in zip(abc, us)], str(shown))
+    await pg.screenshot(path=str(OUT / 'own-both.png'))
+    await click('.tile.on[data-tile^=own_]:has-text("Long-sleeve") [data-wear]', 900)
+    await paste('dress', 'Size\tBust\tWaist\tLength\tSleeve\nS\t42\t40\t45\t18.5\nM\t44\t42\t45.5\t19\nL\t47\t45\t46\t19.5')
+    check('a sleeve that could be short or long is asked about', 'Is this a short sleeve?' in await T('#chartAsk'), await T('#chartSeen'))
+    await pg.screenshot(path=str(OUT / 'own-short.png'))
+    had = len(await stored()); await click('#addSave'); check('and nothing is added before the answer', len(await stored()) == had)
+    await click('#chartAsk button >> nth=0')
+    check('a short sleeve loses half of the shoulders', 'half of the shoulders' in await T('#chartNotes') and await count('#chartAsk') == 0, await T('#chartSeen'))
+    await click('#addSave', 1500)
+    short = [s['sleeve'] for s in (await stored())[-1]['sizes']]; check('and is drawn short', all(22 < v < 31 for v in short), str(short))
+    await pg.screenshot(path=str(OUT / 'own-linen.png'))
+    await click('.tile.on[data-tile^=own_]:has-text("Dress") .change', 900) if await count('.tile.on[data-tile^=own_]:has-text("Dress") .change') else await click('.tile.on[data-tile^=own_]:has-text("Dress") >> text=Change', 900)
+    check('changing it does not ask again', await count('#chartAsk') == 0 and await count('#chartSeen tbody tr') == 3, await T('#chartSeen'))
+    await click('#addBack', 600); await click('.tile.on[data-tile^=own_]:has-text("Dress") [data-wear]', 900)
     # many sizes with long names, in the order of the chart, and a sleeve measured from the neck
     sizes = ['00', '0', '2', '4', '6', '8', '10', '12', '14', '16 Tall', '18 Tall Petite', '20']
     await paste('sweater', 'Size\tBust\tLength\tSleeve (center back)\n' + '\n'.join(f'{s}\t{33 + i * 1.5}\t{24 + i / 4}\t{30 + i / 4}' for i, s in enumerate(sizes)))

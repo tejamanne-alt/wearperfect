@@ -144,13 +144,13 @@
      spec: { id, kind, cloth, color, name, of: 'cloth' or 'body', person, sizes: [{ size: 'M', chest: 104, ... }] }
      With of: 'body' the chart gives the body each size is meant for, and the usual room is added.
      Everything is checked, because a spec can come from a stored or shared record. */
-  const LONGEST = WP.LONGEST_SIZE = 16;   /* letters in the name of a size */
+  const LONGEST = WP.LONGEST_SIZE = 16, MOST = 30;   /* letters in the name of a size, and sizes in a chart */
   const isColour = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   WP.cleanSpec = function (spec) {
     const k = spec && WP.kind(spec.kind);
     if (!k || !Array.isArray(spec.sizes) || typeof spec.id !== 'string' || !/^own_[a-z0-9]{1,24}$/.test(spec.id)) return null;
     const names = new Set(), keys = k.ask.concat(k.more);
-    const sizes = spec.sizes.slice(0, 15).map(row => {
+    const sizes = spec.sizes.slice(0, MOST).map(row => {
       const size = String((row && row.size) || '').trim().slice(0, LONGEST), out = { size };
       if (!size || names.has(size) || size === 'size') return null;
       names.add(size);
@@ -232,6 +232,26 @@
       return word === 'MEDIUM' ? 'M' : (many > 2 ? many + 'X' : 'X'.repeat(many)) + word[0];
     }).slice(0, LONGEST);
   }
+  /* A line of names may hold the same letters twice: 12 and 14 are both XL. Then a second line of names is joined to it,
+     "XL 12" and "XL 14", so that no size is lost. An empty cell belongs to the letters before it. */
+  const NO_NAME = /\brise\b|weight|height|length|width|neck|\bage\b|\bcup\b|band|price|strap|calf|ankle|wrist|\bkgs?\b|\blbs?\b/, A_NAME = /size|\b(us|uk|eur?|it|fr|de|jp|au|num\w*|alpha|letters?)\b/;
+  const isName = cell => !!cell && SIZE.test(cell), different = list => new Set(list.filter(Boolean)).size;
+  function sizeNames(head, body, isPlace) {
+    const names = body.map(r => sizeName(r[0] || '')), others = [];
+    for (let i = 1; i < head.length; i++) {
+      const filled = body.filter(r => r[i]);
+      if (isPlace(head[i]) || NO_NAME.test(head[i]) || filled.length < 2 || filled.filter(r => isName(r[i])).length < filled.length * 0.7) continue;
+      let before = '';
+      others.push({ told: A_NAME.test(head[i]), names: body.map((r, j) => {
+        const other = isName(r[i]) ? sizeName(r[i]) : '', mine = names[j] || (other ? before : '');
+        before = mine;
+        const both = [mine, other].filter(Boolean).join(' ');
+        return both.length > LONGEST ? other : both;
+      }) });
+    }
+    const best = others.sort((a, b) => b.told - a.told || different(b.names) - different(a.names))[0];
+    return best && different(best.names) > different(names) ? best.names : names;
+  }
   /* How large a name says it is, among letters or among numbers; null when it does not say. */
   function rank(name) {
     const m = /(?:^|[^A-Z])(?:(\d{1,2})X|(X*))([SML])(?![A-Z])/.exec(' ' + name);
@@ -251,6 +271,7 @@
     return { place: found[0], key: keys.includes(key) ? key : null,
       unit: CM.test(t) === INCH.test(t) ? null : CM.test(t) ? 'cm' : 'in',
       way: /circumference|\bgirth\b|\baround\b|\bround\b|\btotal\b/.test(t) ? 'round' : (found[0] !== 'bicep' && /\bwidth\b/.test(t)) || /\bacross\b|\bflat\b|\bhalf\b|1\/2|½|pit\s*(to|2|-)\s*pit|armpit\s*to|\bptp\b/.test(t) ? 'flat' : null,
+      seam: found[0] === 'sleeve' && /\bshoulders?\b/.test(t),
       neck: found[0] === 'sleeve' && /cent(er|re)|\bcb|mid(dle)?\s*back|back\s*(of\s*(the\s*)?)?neck|from\s*(the\s*)?(back|neck)|neck\s*to/.test(t),
       plain: spare.length + (/\bsizes?\b|\bfixed\b|\bfits?\b|\bbody\b|\bnumeric\b/.test(t) ? 5 : 0) + (/stretch|extended|\bmax/.test(t) && !/relaxed|un-?stretch|not\s*stretch/.test(t) ? 3 : 0) };
   }
@@ -261,13 +282,17 @@
 
   /* Takes a chart pasted from a shop page or a spreadsheet. Sizes may run down or across. `chosen` is the unit the person
      picked; it decides which number is taken when the chart gives both.
-     Returns the numbers as written, or null: { unit, rows: [{ size, chest, ... }], says: { waist: { way, neck } }, trio } */
+     Returns the numbers as written, or null: { unit, rows: [{ size, chest, ... }], says: { waist: { way, neck, seam } }, trio,
+     lost: sizes whose name is there twice with other numbers, when no second name tells them apart } */
   WP.readChart = function (text, kindId, chosen) {
     const t = String(text || '').toLowerCase().replace(/\r/g, '').replace(/\u00a0/g, ' ').slice(0, 8000), want = chosen === 'in' ? 'in' : 'cm', kind_ = WP.kind(kindId);
-    const lines = t.split('\n').map(l => l.trim()).filter(Boolean), all = lines.join('\n');
+    /* an empty first cell stays, unless every line starts with one */
+    let lines = t.split('\n').map(l => l.replace(/^ +|\s+$/g, '')).filter(l => l.trim());
+    while (lines.length && lines.every(l => l[0] === '\t')) lines = lines.map(l => l.slice(1).replace(/^ +/, ''));
+    const all = lines.join('\n');
     if (!lines.length) return null;
     const by = /\t/.test(all) ? /\t/ : /\|/.test(all) ? /\|/ : /;/.test(all) ? /;/ : /,\s|,(?=[a-z])/.test(all) || /\d,\d+,/.test(all) ? /,/ : / {2,}/.test(lines[0]) && lines.length > 1 ? / {2,}/ : /\s+/;
-    let grid = (by.source === '\\s+' ? lines.map(gathered) : lines).map(l => l.trim().split(by).map(c => c.trim())).map(r => { if (by.source === '\\|') { while (r.length && !r[0]) r.shift(); while (r.length && !r[r.length - 1]) r.pop(); } else while (r.length && !r[r.length - 1]) r.pop(); return r; })
+    let grid = (by.source === '\\s+' ? lines.map(gathered) : lines).map(l => l.split(by).map(c => c.trim())).map(r => { if (by.source === '\\|') { while (r.length && !r[0]) r.shift(); while (r.length && !r[r.length - 1]) r.pop(); } else while (r.length && !r[r.length - 1]) r.pop(); return r; })
       .filter(r => r.length > 1 && !r.every(c => /^[-:=\s]*$/.test(c)));
     if (!grid.length) return null;
     const keys = kind_.ask.concat(kind_.more), seenHead = new Map();
@@ -278,32 +303,36 @@
     if (head < 0 || down(grid) > named(grid[head])) {   /* sizes across the top: turn it round */
       const from = grid.findIndex(r => keyOf(r[0])), count = (r, test) => r.filter(c => test.test(c)).length;
       /* the sizes are in a line above the first measurement; letters are preferred to the numbers of one country */
-      const above = grid.slice(0, Math.max(0, from)).map((r, i) => ({ i, good: count(r, LETTERS) * 2 + count(r, SIZE) + (/^sizes?$/.test(r[0]) ? 1 : 0), full: r.length >= grid[from].length - 1 }));
-      const best = above.filter(x => x.good > 1 || (x.good && grid[from].length <= 2)).sort((a, b) => b.good - a.good || a.i - b.i)[0] || above.filter(x => x.full).pop();
+      const size = Math.max(...grid.slice(Math.max(0, from)).map(r => r.length));
+      /* one cell short: the corner is missing, or the last cell is empty */
+      const whole = r => r.length !== size - 1 ? r : isName(r[0]) || !r.slice(1).every(c => !c || isName(c)) ? [''].concat(r) : r.concat('');
+      const fits = r => r.length === size || (r.length === size - 1 && (isName(r[0]) || r.slice(1).includes('')));   /* otherwise cells were joined, and it is not known which */
+      const above = grid.slice(0, Math.max(0, from)).map((r, i) => ({ i, fits: fits(r), good: count(r, LETTERS) * 2 + count(r, SIZE) + (/^sizes?$/.test(r[0]) ? 1 : 0), full: r.length >= grid[from].length - 1 }));
+      const best = above.filter(x => x.good > 1 || (x.good && grid[from].length <= 2)).sort((a, b) => b.fits - a.fits || b.good - a.good || a.i - b.i)[0] || above.filter(x => x.full).pop();
       if (!best) return null;
-      const g = [grid[best.i].slice()].concat(grid.slice(from)), wide = Math.max(...g.map(r => r.length));
-      /* the corner may be missing, which leaves the first row one cell short */
-      if (g[0].length < wide) g[0].unshift('');
+      const more = best.fits ? above.filter(x => x !== best && x.fits && x.good > 1).map(x => grid[x.i]) : [];   /* other names of the same sizes */
+      const g = [grid[best.i]].concat(more).map(whole).concat(grid.slice(from)), wide = Math.max(...g.map(r => r.length));
       grid = Array.from({ length: wide }, (_, i) => g.map(r => r[i] || '')); head = 0;
     }
-    const top = grid[head].map((c, i) => i ? head_(c) : null), body = grid.slice(head + 1), cells = body.flatMap(r => top.map((h, i) => h && h.key ? r[i] || '' : '')).map(numbers).filter(x => x.length);
+    const top = grid[head].map((c, i) => i ? head_(c) : null), body = grid.slice(head + 1), called = sizeNames(grid[head], body, c => head_(c)), cells = body.flatMap(r => top.map((h, i) => h && h.key ? r[i] || '' : '')).map(numbers).filter(x => x.length);
     const pair = top.some(h => h && h.key && h.unit === 'cm' && top.some(o => o && o.key === h.key && o.unit === 'in')), both = pair || cells.filter(twice).length > cells.length / 2;
     const plainest = z => top.map((h, i) => ({ h, i })).filter(x => x.h && (z === x.h.key || z === '_' + x.h.place)).sort((a, b) => (pair ? (b.h.unit === want) - (a.h.unit === want) : 0) || a.h.plain - b.h.plain || a.i - b.i);
     /* each place is read from the heading with the plainest name; the next one only fills its holes */
-    const used = keys.map(z => [z, plainest(z)]).filter(x => x[1].length).sort((a, b) => a[1][0].i - b[1][0].i), rows = [], seen = new Set();
+    const used = keys.map(z => [z, plainest(z)]).filter(x => x[1].length).sort((a, b) => a[1][0].i - b[1][0].i), rows = [], lost = [], seen = new Set();
     const valueIn = (r, list) => { for (const x of list) { const v = number(r[x.i] || '', want); if (v !== null && v > 0) return v; } };
-    body.forEach(r => {
-      const size = sizeName(r[0]), row = { size };
-      if (!size || seen.has(size)) return;
+    body.forEach((r, i) => {
+      const size = called[i], row = { size }, last = rows[rows.length - 1];
+      if (!size || (seen.has(size) && called[i - 1] !== size)) return;   /* a second table, often in the other unit */
       used.forEach(([z, list]) => { const v = valueIn(r, list.filter(x => x.h.plain < 5 || list[0].h.plain >= 5)); if (v !== undefined) row[z] = v; });
-      if (Object.keys(row).length > 1) { rows.push(row); seen.add(size); }
+      if (seen.has(size)) { if (!lost.includes(size) && Object.keys(row).some(z => row[z] !== last[z])) lost.push(size); }
+      else if (Object.keys(row).length > 1) { rows.push(row); seen.add(size); }
     });
     if (!rows.length) return null;
     const cm = CM.test(all), inch = INCH.test(all) || (!cm && (/\bin\b/.test(all) || body.some(r => r.slice(1).some(c => /[¼-¾⅛-⅞]|\d[\s-]+\d{1,2}\s*[/⁄]\s*(2|4|8|16|32)(?!\d)/.test(c)))));   /* nobody writes 3/8 of a centimetre */
     /* chest, waist and hips by those very names, also when this kind of clothing has no use for one of them */
     const three = ['chest', 'waist', 'hip'].map(z => { const list = plainest('_' + z); return [z, list.length ? middle(body.map(r => valueIn(r, list)).filter(Boolean)) : 0]; });
-    return { unit: both ? want : cm && inch ? null : cm ? 'cm' : inch ? 'in' : null, rows: rows.slice(0, 15),
-      says: Object.fromEntries(used.map(([z, list]) => [z, { way: list[0].h.way, neck: list[0].h.neck }])), trio: three.every(x => x[1]) ? Object.fromEntries(three) : null };
+    return { unit: both ? want : cm && inch ? null : cm ? 'cm' : inch ? 'in' : null, rows: rows.slice(0, MOST), lost,
+      says: Object.fromEntries(used.map(([z, list]) => [z, { way: list[0].h.way, neck: list[0].h.neck, seam: list[0].h.seam }])), trio: three.every(x => x[1]) ? Object.fromEntries(three) : null };
   };
 
   /* The unit of a chart that does not name one. A length tells best, as it is never measured flat or all the way round:
@@ -320,12 +349,13 @@
 
   /* How far one place may lie from what its neighbours lead to expect, before it is read the other way. */
   const WIDEST = { bicep: 1.7, knee: 1.9, hem: 2.2 }, SMALLEST = 0.62;
-  /* A chart as it was read, in cm and all the way round. how: { unit, flat, of: 'cloth' or 'body', asIs }
+  /* A chart as it was read, in cm and all the way round. how: { unit, flat, of: 'cloth' or 'body', asIs, short }
      `flat` is how the first place was measured. The others are checked one by one, because shops mix the two.
      Returns { rows, other: places read the other way, sleeve: what was done to a sleeve measured from the neck,
+     short: is this a short sleeve measured from the neck, or a longer one measured from the shoulder? `how.short` answers it,
      falls: a size that is smaller than the one before, person: the numbers look like somebody's own }. */
   WP.fromChart = function (got, kindId, presentation, how) {
-    const k = WP.kind(kindId), by = how.unit === 'in' ? 2.54 : 1, people = how.of === 'body', first = k.ask[0], out = { rows: [], other: [], sleeve: null, falls: null, person: false };
+    const k = WP.kind(kindId), by = how.unit === 'in' ? 2.54 : 1, people = how.of === 'body', first = k.ask[0], out = { rows: [], other: [], sleeve: null, short: false, falls: null, person: false };
     const used = Object.keys(WP.PLACES).filter(z => got.rows.some(r => r[z] !== undefined)), mid = z => middle(got.rows.map(r => r[z]).filter(v => v !== undefined)) * by;
     const flat = {}, known = {}, heed = !got.says[first] || !got.says[first].way || (got.says[first].way === 'flat') === how.flat;   /* someone who says otherwise knows better than the headings */
     used.filter(z => !WP.PLACES[z].girth).forEach(z => { if (z !== 'sleeve' && z !== 'shoulder') known[z] = mid(z); });
@@ -345,10 +375,13 @@
     out.rows = got.rows.map(r => Object.fromEntries(Object.entries(r).map(([z, v]) => [z, z === 'size' ? v : v * by * (flat[z] ? 2 : 1)])));
     if (how.asIs) return out;
     /* No sleeve is this long from the shoulder: it was measured from the back of the neck, as shirts and sportswear often are. */
-    if (used.includes('sleeve') && ((got.says.sleeve || {}).neck || mid('sleeve') > 75)) {
-      out.sleeve = used.includes('shoulder') ? 'less' : k.bare ? 'guess' : 'left';
+    const arm = used.includes('sleeve') ? mid('sleeve') : 0, from = got.says.sleeve || {}, either = arm >= 35 && arm <= 55;
+    out.short = either && !people && !from.neck && !from.seam;
+    if (arm && (from.neck || arm > 75 || (out.short && how.short))) {
+      const guess = k.bare || either;   /* left out, a short sleeve would be drawn as a long one */
+      out.sleeve = used.includes('shoulder') ? 'less' : guess ? 'guess' : 'left';
       out.rows.forEach(r => {
-        const across = r.shoulder || (k.bare ? WP.guessSizes(kindId, presentation, Object.assign({}, r, { size: undefined })).shoulder : 0);
+        const across = r.shoulder || (guess ? WP.guessSizes(kindId, presentation, Object.assign({}, r, { size: undefined })).shoulder : 0);
         if (across && r.sleeve) r.sleeve = Math.round((r.sleeve - across / 2) * 10) / 10; else delete r.sleeve;
       });
     }

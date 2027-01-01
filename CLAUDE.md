@@ -58,9 +58,10 @@ it may come from storage or a shared look. Its `guessed` measurements are drawn 
 `WP.sizesOf`, never with `Object.keys`, which puts size 00 after 16.
 
 A pasted chart goes through two steps. `WP.readChart` finds the numbers as written and never changes them; when a heading
-appears twice, the plainest name wins. `WP.fromChart` turns them into cm and all the way round, one place at a time
+appears twice, the plainest name wins. `sizeNames` joins a second line of names when the first holds the same name twice;
+what still cannot be told apart is in `lost`, and the form says so. `WP.fromChart` turns them into cm and all the way round, one place at a time
 against its neighbours, and returns what it changed (`other`, `sleeve`) and what the person must answer (`person`,
-`falls`). `asIs` skips all that for a chart opened again with "Change", because those numbers were settled before.
+`short`, `falls`). `asIs` skips all that for a chart opened again with "Change", because those numbers were settled before.
 A sweater's ribbed bottom edge opens up much further than its cloth (`give`).
 
 ## How the screen works

@@ -806,18 +806,20 @@
   /* The pasted chart as it stands, and in cm and all the way round; null when nothing could be read. */
   function readList() {
     const got = WP.readChart(draft.text, draft.kind, state.unit);
-    return got && Object.assign(WP.fromChart(got, draft.kind, state.presentation, { unit: state.unit, flat: draft.flat, of: draft.of, asIs: draft.asIs }), { written: got.rows });
+    return got && Object.assign(WP.fromChart(got, draft.kind, state.presentation, { unit: state.unit, flat: draft.flat, of: draft.of, asIs: draft.asIs, short: draft.said.short }), { written: got.rows, lost: got.lost });
   }
   const placeName = key => WP.placeOf(draft.kind, key).name.toLowerCase();
   /* What only the person can answer about the list, or null. */
-  const openQuestion = list => list.person && !draft.said.person ? 'person' : list.falls && !draft.said.falls ? 'falls' : null;
+  const openQuestion = list => list.person && !draft.said.person ? 'person' : list.short && draft.said.short === undefined ? 'short' : list.falls && !draft.said.falls ? 'falls' : null;
   function aboutList(list, again) {
     const ask = openQuestion(list), many = list.other.map(placeName), notes = [], first = text => text[0].toUpperCase() + text.slice(1);
     if (many.length) notes.push(first(listed(many)) + (many.length > 1 || /s$/.test(many[0]) ? ' were' : ' was') + (draft.flat ? ' read as all the way round.' : ' read as lying flat.'));
     if (list.sleeve) notes.push('The sleeve was measured from the back of the neck, so ' + (list.sleeve === 'left' ? 'it is left out.' : 'half of the shoulders was taken off.'));
+    if (list.lost.length) notes.push((list.lost.length > 1 ? 'Sizes ' + listed(list.lost) + ' are' : 'Size ' + list.lost[0] + ' is') + ' in the list twice. Only the first is used.');
     const answer = (text, act) => h('button', { type: 'button', onclick: () => { act(); again(); } }, text);
     return [notes.length ? h('p', { class: 'mute', id: 'chartNotes' }, notes.join(' ')) : null,
       ask === 'person' ? h('div', { class: 'note asks', id: 'chartAsk' }, h('b', {}, 'Is this the size of the person?'), h('div', { class: 'row' }, answer('Yes, the person', () => { draft.of = 'body'; }), answer('No, the clothes', () => { draft.said.person = true; })))
+        : ask === 'short' ? h('div', { class: 'note asks', id: 'chartAsk' }, h('b', {}, 'Is this a short sleeve?'), h('div', { class: 'row' }, answer('Yes, it is short', () => { draft.said.short = true; }), answer('No, it is longer', () => { draft.said.short = false; })))
         : ask ? h('div', { class: 'note asks', id: 'chartAsk' }, h('b', {}, 'Size ' + list.falls.size + ' is smaller than size ' + list.falls.before + ' (' + placeName(list.falls.place) + '). Is that right?'),
           h('div', { class: 'row' }, answer('Yes, it is right', () => { draft.said.falls = true; }))) : null];
   }

@@ -63,6 +63,40 @@ assert.deepStrictEqual(names('Size\tChest\nSmall\t38\nX-Large\t44\nXXX-Large\t50
 const dozen = ['00', '0', '2', '4', '10', '16', '14W'], list_ = WP.makeGarment({ id: 'own_n', kind: 'skirt', cloth: 'cotton', person: 'female', sizes: dozen.map((size, i) => ({ size, waist: 62 + i * 3, length: 60 })) });
 assert.deepStrictEqual(WP.sizesOf(list_, 'female'), dozen); assert.deepStrictEqual(WP.recommendSize(list_, WP.template('HUM_F_02').defaults, 'female', 'regular').all.map(r => r.size), dozen, 'sizes stay in the order of the chart');
 
+/* Two sizes with the same letters: both stay, with both names. */
+const US = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20], ABC = ['XS', 'XS', 'S', 'S', 'M', 'L', 'XL', 'XL', '1X', '1X', '2X'], BOTH = ABC.map((l, i) => l + ' ' + US[i]), BUST = [32, 33, 34, 35, 36, 38, 40, 42, 44, 46, 48];
+const line = (...cells) => cells.flat().join('\t'), once = ABC.map((l, i) => l === ABC[i - 1] ? '' : l), col = rows => rows.join('\n');
+const sameBust = (text, wanted, why) => { const r = WP.readChart(text, 'tee', 'in').rows; assert.deepStrictEqual(r.map(x => x.size), wanted, why); assert.deepStrictEqual(r.map(x => x.chest), BUST, why); };
+for (const label of ['Alpha', 'Size', 'Letter size', 'Brand']) for (const tag of ['Numeric', 'US', 'Size', 'Women']) {
+  sameBust(col([line(tag, US), line(label, ABC), line('Bust', BUST)]), BOTH, tag + ', then ' + label); sameBust(col([line(label, ABC), line(tag, US), line('Bust', BUST)]), BOTH, label + ', then ' + tag);
+}
+sameBust(col([line(US), line(ABC), line('Bust', BUST)]), BOTH, 'no words in the corner');
+sameBust(col([line('US', US), line('', ABC), line('Front rise', BUST.map(v => v / 4)), line('Bust', BUST)]), BOTH, 'an empty corner, and a place that is not known');
+sameBust(col([line('US', US), line('Alpha', once), line('Bust', BUST)]), BOTH, 'joined cells that come out empty');
+sameBust(col([line('US', US), line('Alpha', [...new Set(ABC)]), line('Bust', BUST)]), US.map(String), 'joined cells that come out as one: the numbers are sure');
+sameBust(col([line('Size', 'US', 'Bust')].concat(US.map((n, i) => line(ABC[i], n, BUST[i])))), BOTH, 'down the side');
+sameBust(col([line('Size', 'US', 'Bust')].concat(US.map((n, i) => line(once[i], n, BUST[i])))), BOTH, 'down the side, joined cells');
+sameBust(col([line('Size', 'Front rise', 'Price', 'Bust', 'EU')].concat(US.map((n, i) => line(ABC[i], 9 + i / 2, 98, BUST[i], 30 + n)))), ABC.map((l, i) => l + ' ' + (30 + US[i])), 'only names are joined');
+sameBust(col([line('US', 'Size', 'Bust')].concat(US.map((n, i) => line(n, ABC[i], BUST[i])))), US.map(String), 'the first names are enough');
+const plus = WP.readChart(col([line('Size', 'US', 'Bust'), line('XL', 12, 40), line('XL', 14, 42), line('Size', 'US', 'Bust'), line('XL', 12, 101), line('XL', 14, 106)]), 'tee', 'in');
+assert.deepStrictEqual(plus.rows, [{ size: 'XL 12', chest: 40 }, { size: 'XL 14', chest: 42 }], 'a second table of the same sizes is left out'); assert.deepStrictEqual(plus.lost, []);
+assert.deepStrictEqual(WP.readChart('Size\tChest\nL\t38\nXL\t40\nXL\t42\nXL\t42', 'tee', 'in').lost, ['XL'], 'nothing tells them apart, so it is said'); assert.deepStrictEqual(WP.readChart('Size\tChest\nL\t38\nXL\t40\nXL\t40', 'tee', 'in').lost, []);
+{ /* someone who needs a 14 gets it */
+  const shape = Object.assign({}, WP.template('HUM_F_02').defaults, { bust: 106.5, chest: 106.5, waist: 86, hip: 112, hips: 112 }), sheet = WP.fromChart(WP.readChart(col([line('US', US), line('Alpha', ABC), line('Bust', BUST)]), 'tee', 'in'), 'tee', 'female', { unit: 'in', flat: false, of: 'body' });
+  const g = WP.makeGarment(WP.cleanSpec({ id: 'own_lu', kind: 'tee', cloth: 'jersey', of: 'body', person: 'female', sizes: sheet.rows })); assert.strictEqual(WP.recommendSize(g, shape, 'female', 'regular').best.size, 'XL 14'); assert.deepStrictEqual(WP.sizesOf(g, 'female'), BOTH);
+}
+const many = Array.from({ length: 22 }, (_, i) => String(24 + i)), long_ = WP.readChart('Waist size\tWaist\n'.replace('Waist size', 'Size') + many.map((n, i) => n + '\t' + (62 + i * 2)).join('\n'), 'jeans', 'cm').rows;
+assert.deepStrictEqual(long_.map(r => r.size), many, 'a long list stays whole'); assert.strictEqual(WP.cleanSpec({ id: 'own_a', kind: 'jeans', cloth: 'denim', sizes: long_ }).sizes.length, 22);
+/* A short sleeve measured from the neck can look like a longer one measured from the shoulder. */
+const arm = (kind, head, v, how) => inCm('Size\tBust\tWaist\tLength\t' + head + '\nS\t38\t36\t45\t' + (v - 0.5) + '\nM\t40\t38\t45.5\t' + v + '\nL\t43\t41\t46\t' + (v + 0.5), kind, 'female', Object.assign({ unit: 'in' }, how));
+for (const kind of ['dress', 'shirt', 'tee', 'kurta']) {
+  const open = arm(kind, 'Sleeve', 19), yes = arm(kind, 'Sleeve', 19, { short: true }), no = arm(kind, 'Sleeve', 19, { short: false });
+  assert(open.short && open.sleeve === null, kind + ': it is asked'); near(no.rows[1].sleeve, 48.26, 0.01, kind + ': a longer sleeve stays as it is'); assert.strictEqual(no.sleeve, null);
+  assert(yes.rows.every(r => r.sleeve > 22 && r.sleeve < 31), kind + ': a short one is short: ' + yes.rows.map(r => r.sleeve)); assert.strictEqual(yes.sleeve, 'guess');
+  const said = arm(kind, 'Sleeve (center back)', 19); assert(!said.short && said.rows[1].sleeve > 22 && said.rows[1].sleeve < 31, kind + ': no question when the chart says so');
+  assert(!arm(kind, 'Sleeve length from shoulder', 19).short); for (const v of [8, 12, 23, 24]) assert(!arm(kind, 'Sleeve', v).short, kind + ' ' + v); assert(!arm(kind, 'Sleeve', 19, { of: 'body' }).short); assert(!arm(kind, 'Sleeve', 19, { asIs: true }).short);
+}
+assert.strictEqual(inCm('Size\tChest\tShoulder\tSleeve\nM\t22\t18\t19', 'shirt', 'male', { unit: 'in', flat: true, short: true }).rows[0].sleeve, 25.4, 'the shoulder of the chart is used');
 /* Sleeves measured from the back of the neck. */
 const neck = (head, rows, kind, unit) => inCm(head + '\n' + rows, kind, 'male', { unit, flat: true });
 for (const words of ['Sleeve length (from center back)', 'Center back sleeve length', 'Sleeve - centre back neck', 'CB sleeve', 'Sleeve from back of neck']) {
