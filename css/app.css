@@ -257,6 +257,13 @@ label.shot:focus-within,.addshots:focus-within{outline:2px solid var(--focus);ou
 .grip.neck::after{background:#2563eb}
 .grip:focus-visible{outline:none}
 .grip:focus-visible::after{outline:3px solid var(--focus);outline-offset:2px}
+.dothelp{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--soft);font-size:13px;line-height:19px}
+.dothelp h4{margin:0;font-size:14px;font-weight:600}
+.dothelp p{margin:0}
+.dothelp ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dothelp li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start}
+.dothelp i{width:16px;height:16px;margin-top:1px;border-radius:50%;background:#e11d48;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.dothelp i.blue{background:#2563eb}
 .glass{position:absolute;top:8px;left:8px;width:96px;height:96px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none}
 .glass.right{left:auto;right:8px}
 .peek{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:center;font-size:13px}

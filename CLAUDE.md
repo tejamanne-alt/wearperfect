@@ -81,7 +81,9 @@ IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for draw
 `WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
 everything else; legs use only `tile`. It must never take a face or an arm for clothes, for any skin: `skin` and the tests in
 `tests/product.test.js` cover very light to very dark. `joined` closes the thin lines and button strips that part a garment,
-`hemOf` ends it where the mix of colours changes for good, and `wallOf` (shared by both) knows the wall. What a photo says about the
+`hemOf` ends it where the mix of colours changes for good, and `wallOf` (shared by both) knows the wall. `printedOf` tells a brown
+print from skin of the same colours: a print is rough over a wide area (`ROUGH`), skin is smooth. What the dots are for is written
+under the photo (`#dotHelp` in `js/app.js`); keep it in step with the dots. What a photo says about the
 cut comes from `WP.cutFrom`: `short` and `seen` (cm, in size M) in the record, always weaker than a number, the shop's words or the
 person's choice. Raise `WP.PHOTO_RULES` when the cutting changes: photos kept earlier are then cut again on the next visit, and
 dots on a far too small piece are guessed again unless the person moved them. Real people's photos never go into this repository; tests draw their own.

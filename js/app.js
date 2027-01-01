@@ -1138,13 +1138,20 @@
       now && now.pic === p ? icon('tick', 'tick') : null);
     const add = h('label', { class: some ? 'shot add' : 'addshots' }, icon('camera'), h('span', {}, some ? 'Add' : 'Add photos'), h('input', { type: 'file', id: 'addPhotos', class: 'sr', accept: 'image/*', multiple: true, onchange: e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) takePhotos(files); } }));
     const tap = !two ? 'Tap a photo that shows the cloth well.' : side === 'front' ? 'Tap the photo that shows the whole front.' : 'Tap a photo of the back. Without one, the back is plain cloth.';
-    const how = group === 'legs' ? 'Drag the box onto one leg. Only its colour and pattern are used.' : group === 'skirt' ? 'Drag the dots: two at the waist, two at the bottom corners.' : 'Drag the dots: one at the neck, two under the arms, two at the bottom corners.';
+    /* What the dots are for, one line for each colour and place. */
+    const dot = (tone, name, where) => h('li', {}, h('i', { class: tone, 'aria-hidden': 'true' }), h('span', {}, h('b', {}, name), ' ' + where));
+    const key = group === 'legs' ? [dot('red', 'The red box:', 'put it on one leg, on plain cloth without a pocket.')]
+      : [group === 'skirt' ? null : dot('blue', 'Blue dot:', 'the middle of the neck, at the collar.'), dot('red', 'Two red dots at the top:', group === 'skirt' ? 'the left and right end of the waist.' : 'just under the arms, left and right.'),
+        dot('red', 'Two red dots at the bottom:', group === 'skirt' ? 'the bottom corners.' : 'the bottom corners. If it is tucked in, put them at the belt.')];
+    const help = h('div', { class: 'dothelp', id: 'dotHelp' }, h('h4', {}, group === 'legs' ? 'What is the box for?' : 'What are the dots for?'),
+      h('p', {}, group === 'legs' ? 'It shows the app which cloth to use. Only the colour and pattern inside it go on the figure.' : 'They show the app where the clothes are in the photo. Then the cloth goes on the figure, and not the face, the arms or the wall.'),
+      h('ul', {}, key), h('p', {}, 'In the wrong place? Drag it there. The small picture below changes with it.'));
     if (Object.keys(sidesOf(d)).length) peek(); else endTrial(d);
     return h('div', { class: 'ask', id: 'photos' }, h('div', { class: 'askhead' }, h('h3', {}, some ? 'Photos' : 'Photos (you can skip this)'), now && d.picked ? h('span', { class: 'badge s-snug' }, 'A guess. Please check.') : null),
       two && some ? seg('Which side', [['front', 'Front'], ['back', 'Back']], side, v => { d.side = v; render(); }) : null,
       h('p', { class: d.looking ? 'mute busy' : 'mute' }, d.looking ? 'Looking at the photos…' : some ? tap : 'They show the real cloth, colour and print on the figure. They stay on this device.'),
       some ? h('div', { class: 'strip', role: 'group', 'aria-label': 'Photos' }, d.pics.map(shot), add) : add,
-      now ? h('div', { class: 'dotstep' }, h('p', {}, how), WP.dotBox(now.photo, now.dots, d.kind, dots => { if (!dots) return; now.dots = dots; now.moved = true; d.newPhoto = true; d.picked = false; peek(); }),
+      now ? h('div', { class: 'dotstep' }, h('p', {}, group === 'legs' ? 'Is the box on one leg? If not, drag it there.' : 'Are the dots in the right place? If not, drag them.'), WP.dotBox(now.photo, now.dots, d.kind, dots => { if (!dots) return; now.dots = dots; now.moved = true; d.newPhoto = true; d.picked = false; peek(); }), help,
         h('div', { class: 'peek' }, h('div', { id: 'photoPeek', class: 'pic' }, blank()), h('div', {}, h('b', {}, 'This is how it will look'), h('p', { class: 'mute' }, !two ? 'Pockets and seams are drawn, not taken from the photo.' : 'Sleeves and sides are drawn in the same cloth, not taken from the photo.' + (d.sides.back ? '' : ' The back is plain cloth until you add a photo of it.'))))) : null);
   }
 

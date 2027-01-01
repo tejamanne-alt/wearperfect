@@ -27,6 +27,7 @@
   const apart = (p, q, k) => Math.hypot((p[0] - q[0]) * (k || LIGHT), p[1] - q[1], p[2] - q[2]);
   /* Skin, from light to very dark: the darker it is, the less yellow it has. */
   const skin = c => c[0] > 15 && c[0] < 88 && c[1] > (c[0] < 60 ? 5 : 7) && c[1] < 28 && c[2] > Math.max(lerp(2.8, 8, clamp((c[0] - 20) / 45, 0, 1)), c[1] * 0.42) && c[2] < 32;
+  const ROUGH = 8;   /* skin stays below it, also in sharp photos */
   const hexOf = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
   /* The few colours a set of points is made of, the most common first. */
   function groups(list, n) {
@@ -113,7 +114,7 @@
       const lx = (b[0] - a[0]) / top, ly = (b[1] - a[1]) / top, ux = up[0], uy = up[1], dx = px[4][0] - (a[0] + b[0]) / 2, dy = px[4][1] - (a[1] + b[1]) / 2, off = clamp((dx * uy - dy * ux) / ((lx * uy - ly * ux) || 1) / (top / 2), -0.62, 0.62);
       for (let lo = -1.2, hi = 1.2, i = 0; i < 24; i++) { turn = (lo + hi) / 2; if (deep * Math.sin(turn) / half(turn) < off) lo = turn; else hi = turn; }
     }
-    const grid = Math.max(1, Math.max(img.w, img.h) / 200), gw = Math.floor(img.w / grid), gh = Math.floor(img.h / grid), around = legs ? null : wallOf(img, gw, gh, grid, Math.max(1, grid >> 1)), behind = new Float32Array(n);
+    const grid = Math.max(1, Math.max(img.w, img.h) / 200), gw = Math.floor(img.w / grid), gh = Math.floor(img.h / grid), around = legs ? null : wallOf(img, gw, gh, grid, Math.max(1, grid >> 1)), behind = new Float32Array(n), place = new Uint32Array(n);
     const across = new Float32Array(W), clear = new Float32Array(W).fill(1);
     for (let i = 0; i < W; i++) {
       const s = (i + 0.5) / W * 2 - 1, th = s * Math.PI / 2, r = 1 / Math.hypot(Math.sin(th), Math.cos(th) / deep), x = Math.sin(th) * r, z = Math.cos(th) * r;
@@ -128,7 +129,7 @@
         if (x < 0 || y < 0 || x > img.w - 1 || y > img.h - 1) { lab[o] = [0, 0, 0]; continue; }
         const x0 = Math.min(img.w - 2, x | 0), y0 = Math.min(img.h - 2, y | 0), fx = x - x0, fy = y - y0, p = (y0 * img.w + x0) * 4, q = p + img.w * 4;
         for (let e = 0; e < 3; e++) rgb[o * 3 + e] = lerp(lerp(img.data[p + e], img.data[p + 4 + e], fx), lerp(img.data[q + e], img.data[q + 4 + e], fx), fy);
-        if (around) behind[o] = around.back[Math.min(gh - 1, y / grid | 0) * gw + Math.min(gw - 1, x / grid | 0)];
+        if (around) { place[o] = Math.min(gh - 1, y / grid | 0) * gw + Math.min(gw - 1, x / grid | 0); behind[o] = around.back[place[o]]; }
         seen[o] = 1; lab[o] = labOf(rgb[o * 3], rgb[o * 3 + 1], rgb[o * 3 + 2]);
       }
     }
@@ -141,13 +142,20 @@
     for (let i = 0; i < W; i++) { push(i); push((H - 1) * W + i); }
     for (let j = 0; j < H; j++) { push(j * W); push(j * W + W - 1); }
     /* An arm in front of the clothes is skin that comes in from an edge, in one or two large pieces. Many pieces are a pattern. */
-    if (!skin(own[0].at)) {
+    const map = around && skin(own[0].at) ? printedOf(img, gw, gh, grid, around.lab, around.back) : null, onPrint = new Uint8Array(n); let brown = false;
+    if (map) {   /* the same place in the photo for every point of the cut */
+      for (let o = 0; o < n; o++) if (seen[o]) onPrint[o] = map[place[o]];
+      let c = 0, all = 0; for (let j = Math.round(H * 0.4); j < H * 0.9; j += 3) for (let i = Math.round(W * 0.25); i < W * 0.75; i += 3) { all++; c += onPrint[j * W + i]; }
+      brown = c > all * 0.6;
+    }
+    if (!skin(own[0].at) || brown) {
+      const human = o => skin(lab[o]) && !onPrint[o];
       const was = new Uint8Array(n), arms = [];
       for (let s = 0; s < n; s++) {
-        if (was[s] || !seen[s] || !skin(lab[s])) continue;
+        if (was[s] || !seen[s] || !human(s)) continue;
         const piece = [s]; was[s] = 1; let edge = false;
-        for (let c = 0; c < piece.length; c++) { const o = piece[c], i = o % W; if (i < 2 || i > W - 3 || o < W * 2 || o >= n - W * 2) edge = true; [i ? o - 1 : o, i < W - 1 ? o + 1 : o, o >= W ? o - W : o, o < n - W ? o + W : o].forEach(q => { if (!was[q] && seen[q] && skin(lab[q])) { was[q] = 1; piece.push(q); } }); }
-        if (piece.length > n * 0.006) arms.push({ piece, edge });
+        for (let c = 0; c < piece.length; c++) { const o = piece[c], i = o % W; if (i < 2 || i > W - 3 || o < W * 2 || o >= n - W * 2) edge = true; [i ? o - 1 : o, i < W - 1 ? o + 1 : o, o >= W ? o - W : o, o < n - W ? o + W : o].forEach(q => { if (!was[q] && seen[q] && human(q)) { was[q] = 1; piece.push(q); } }); }
+        if (piece.length > n * (brown ? 0.01 : 0.006)) arms.push({ piece, edge });
       }
       if (arms.length < 5) arms.filter(a => a.edge).forEach(a => a.piece.forEach(o => { if (!out[o]) { out[o] = 1; queue.push(o); } }));
     }
@@ -224,6 +232,30 @@
 
   /* ---------- A first guess for the dots ---------- */
   const REST = { top: [[0.3, 0.38], [0.7, 0.38], [0.7, 0.8], [0.3, 0.8], [0.5, 0.2]], legs: [[0.3, 0.3], [0.48, 0.3], [0.46, 0.6], [0.3, 0.6]], skirt: [[0.34, 0.2], [0.66, 0.2], [0.76, 0.8], [0.24, 0.8]] };
+  /* Cloth with a brown print has the colours of skin. But skin is smooth, and where it is not (eyes, a beard, a tattoo, fingers)
+     the place is small; a print is rough over a wide area. Marks the points that have such an area around them. */
+  function printedOf(img, w, h, k, lab, back) {
+    const n = w * h, rough = new Uint8Array(n), like = new Uint8Array(n), out = new Uint8Array(n), d = img.data, step = Math.max(1, k * 0.45), far = Math.round(Math.max(w, h) * 0.045);
+    const uneven = new Float32Array(n), v = new Float32Array(75);
+    for (let o = 0; o < n; o++) if (!back[o]) {
+      const x = (o % w + 0.5) * k, y = ((o / w | 0) + 0.5) * k, sum = [0, 0, 0]; let c = 0, all = 0;
+      for (let q = -2; q <= 2; q++) for (let t = -2; t <= 2; t++) { const p = (clamp(Math.round(y + q * step), 0, img.h - 1) * img.w + clamp(Math.round(x + t * step), 0, img.w - 1)) * 4; for (let e = 0; e < 3; e++) sum[e] += v[c++] = d[p + e]; }
+      for (let q = 0; q < 75; q++) all += Math.abs(v[q] - sum[q % 3] / 25);
+      uneven[o] = all / 75; like[o] = skin(lab[o]) ? 1 : 0;
+    }
+    /* the middle value of a small place, so that the edge of an arm or a button does not count */
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const o = y * w + x; if (back[o]) continue; let c = 0; for (let q = -2; q <= 2; q++) for (let t = -2; t <= 2; t++) if (uneven[o + q * w + t] > ROUGH) c++; rough[o] = c > 12 ? 1 : 0; }
+    const sums = a => { const s = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) for (let x = 0, t = 0; x < w; x++) { t += a[y * w + x]; s[(y + 1) * (w + 1) + x + 1] = s[y * (w + 1) + x + 1] + t; } return (x, y, r) => { const a0 = Math.max(0, x - r), a1 = Math.min(w, x + r + 1), b0 = Math.max(0, y - r), b1 = Math.min(h, y + r + 1); return (s[b1 * (w + 1) + a1] - s[b0 * (w + 1) + a1] - s[b1 * (w + 1) + a0] + s[b0 * (w + 1) + a0]) / ((2 * r + 1) ** 2); }; };
+    const wild = sums(rough), skinny = sums(like), core = new Uint8Array(n), around = nextTo(w, n), been = new Uint8Array(n);
+    for (let o = 0; o < n; o++) if (!back[o] && wild(o % w, o / w | 0, far) > 0.8 && skinny(o % w, o / w | 0, far) > 0.55) core[o] = 1;
+    /* much larger than two hands together */
+    for (let o = 0; o < n; o++) if (core[o] && !been[o]) { const cells = [o]; been[o] = 1; let c = 0; while (c < cells.length) around(cells[c++], q => { if (core[q] && !been[q]) { been[q] = 1; cells.push(q); } }); if (cells.length < n * 0.04) cells.forEach(q => { core[q] = 0; }); }
+    const near = sums(core); for (let o = 0; o < n; o++) if (!back[o] && rough[o] && near(o % w, o / w | 0, far) > 0) out[o] = 1;
+    /* a smooth stripe inside belongs to it */
+    const most = sums(out), there = sums(back.map(v => v ? 0 : 1)); for (let o = 0; o < n; o++) if (!back[o] && !out[o] && near(o % w, o / w | 0, far) > 0 && most(o % w, o / w | 0, 4) > there(o % w, o / w | 0, 4) * 0.65) out[o] = 1;
+    return out;
+  }
+
   /* Looks for the largest piece of one colour in front of a plain wall. `hint` is the colour the shop names, if any.
      The person can always move the dots, so a rough answer is good enough. */
   WP.guessDots = function (img, kind, hint) {
@@ -232,6 +264,7 @@
     const { lab, back, wall, plain } = wallOf(img, w, h, k, r), queue = [], around = nextTo(w, n), mid = middleOf;
     const body = []; for (let o = 0; o < n; o++) if (!back[o]) body.push(o);
     if (body.length < n * 0.04) return rest;
+    const printed = printedOf(img, w, h, k, lab, back), human = Uint8Array.from(lab, (c, o) => !printed[o] && skin(c) ? 1 : 0);
     const want = hint && labOf(...[1, 3, 5].map(i => parseInt(hint.slice(i, i + 2), 16)));
     /* Light and shadow on one cloth count as one colour, and pieces side by side as one garment: a row of buttons may part them. */
     const found = groups(body.filter((_, i) => i % 3 === 0).map(o => lab[o]), 8), sets = found.map(g => found.filter(q => apart(g.at, q.at, 0.22) < 8));
@@ -260,9 +293,13 @@
       }
       return at;
     };
+    const cloths = found.map(() => [0, 0]); which.forEach((i, o) => { if (i >= 0) cloths[i][printed[o]]++; });
+    /* where a brown print is found at the height of the clothes, what is smooth and has the colour of skin is skin, whatever colour the shop names */
+    const shown = !legs && !skirt && printed.reduce((t, v, o) => t + (v && Math.abs((o / w | 0) / h - hope) < 0.2 ? 1 : 0), 0) > n * 0.03, fleshy = found.map((g, i) => skin(g.at) && !shown && cloths[i][1] <= cloths[i][0]);
     let best = null;
-    sets.concat(much > n * 0.02 ? [null] : []).forEach((set, i) => {
-      const own = o => !back[o] && (set ? set.some(g => apart(lab[o], g.at, 0.4) < Math.max(10, g.near * 0.8)) : print[o]), flesh = set && skin(found[i].at), cloth = Uint8Array.from(lab, (_, o) => own(o) ? 1 : 0), all = flesh ? cloth : joined(cloth, o => !back[o] && !skin(lab[o]));   /* clothes the colour of skin would be joined with the arms */
+    sets.concat(much > n * 0.02 ? [null] : [], shown ? ['brown'] : []).forEach((what, i) => {
+      const set = what === 'brown' ? null : what;
+      const own = o => !back[o] && !(set && human[o] && skin(found[i].at) && !fleshy[i]) && (set ? set.some(g => apart(lab[o], g.at, 0.4) < Math.max(10, g.near * 0.8)) : what ? printed[o] : print[o]), flesh = set && fleshy[i], cloth = Uint8Array.from(lab, (_, o) => own(o) ? 1 : 0), all = flesh ? cloth : joined(cloth, o => !back[o] && !human[o]);   /* clothes the colour of skin would be joined with the arms */
       const mark = new Uint8Array(n), is = o => all[o] && !mark[o], list = [];
       body.forEach(start => {
         if (!is(start)) return;
@@ -283,8 +320,8 @@
         const large = cells.length, solid = cells.reduce((t, o) => t + cloth[o], 0) / large, hem = flesh ? 0 : hemOf(cells); if (hem) { const kept = cells.filter(o => legs || skirt ? (o / w | 0) >= hem : (o / w | 0) < hem); if (kept.length > n * 0.008) cells = kept; }
         const mx = cells.reduce((s, o) => s + o % w, 0) / cells.length / w, my = cells.reduce((s, o) => s + (o / w | 0), 0) / cells.length / h;
         const meant = set && want && apart(found[i].at, want, 0.4) < 12;
-        if (set && skin(found[i].at) && !meant && large < body.length * 0.25) return;   /* a face, an arm or a leg */
-        const score = Math.sqrt(cells.length / n) * (1 - Math.abs(mx - 0.5)) * Math.exp(-(((my - hope) / (whole ? 0.17 : 0.3)) ** 2)) * Math.min(1, solid / 0.8) ** 2 * (!set ? (want ? 0.45 : 0.8) : want ? Math.exp(-apart(found[i].at, want, 0.4) / 16) : skin(found[i].at) ? 0.5 : 1);
+        if (set && fleshy[i] && !meant && large < body.length * 0.25) return;   /* a face, an arm or a leg */
+        const score = Math.sqrt(cells.length / n) * (1 - Math.abs(mx - 0.5)) * Math.exp(-(((my - hope) / (whole ? 0.17 : 0.3)) ** 2)) * Math.min(1, solid / 0.8) ** 2 * (!set ? (what ? 1 : want ? 0.45 : 0.8) : want ? Math.exp(-apart(found[i].at, want, 0.4) / 16) : fleshy[i] ? 0.5 : 1);
         if (!best || score > best.score) best = { score, cells, step, flesh };
       });
     });
@@ -292,7 +329,7 @@
     /* The winner once more with a longer reach, so that a wide strip of buttons or a speckled print leaves no gaps. */
     if (!best.flesh) {
       const it = new Uint8Array(n), been = new Uint8Array(n); best.cells.forEach(o => { it[o] = 1; });
-      const row = new Uint16Array(h); best.cells.forEach(o => { row[o / w | 0]++; }); const used = [...row.keys()].filter(y => row[y]), wide = mid(used.map(y => row[y])) * 0.6, y0 = used[0], y1 = used.filter(y => row[y] >= wide).pop(), cx = mid(best.cells.map(o => o % w)), half = wide / 0.6 * 0.42, whole = joined(it, o => !back[o] && !skin(lab[o]) && (o / w | 0) > y0 + (y1 - y0) * 0.1, reach * 2).map((v, o) => v && (o / w | 0) <= y1 && Math.abs(o % w - cx) < half ? 1 : 0), cells = best.cells.slice(); cells.forEach(o => { been[o] = 1; });
+      const row = new Uint16Array(h); best.cells.forEach(o => { row[o / w | 0]++; }); const used = [...row.keys()].filter(y => row[y]), wide = mid(used.map(y => row[y])) * 0.6, y0 = used[0], y1 = used.filter(y => row[y] >= wide).pop(), cx = mid(best.cells.map(o => o % w)), half = wide / 0.6 * 0.42, whole = joined(it, o => !back[o] && !human[o] && (o / w | 0) > y0 + (y1 - y0) * 0.1, reach * 2).map((v, o) => v && (o / w | 0) <= y1 && Math.abs(o % w - cx) < half ? 1 : 0), cells = best.cells.slice(); cells.forEach(o => { been[o] = 1; });
       for (let c = 0; c < cells.length; c++) around(cells[c], q => { if (whole[q] && !been[q]) { been[q] = 1; cells.push(q); } });
       best.cells = cells;
     }
@@ -301,7 +338,7 @@
       const row = new Map(); let y0 = h, y1 = 0; best.cells.forEach(o => { const y = o / w | 0; row.set(y, (row.get(y) || 0) + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
       const on = new Uint8Array(n), c0 = mid(best.cells.map(o => o % w)); best.cells.forEach(o => { on[o] = 1; });
       let hair = 0, bare = 0, at = 0;
-      for (let y = y0; y < y0 + (y1 - y0) * 0.55; y++) { let s = 0; for (let x = Math.max(0, c0 - w * 0.2 | 0); x < Math.min(w, c0 + w * 0.2); x++) if (!back[y * w + x] && !on[y * w + x] && skin(lab[y * w + x])) s++; const c = row.get(y) || 0; if (s > 3 && s > c * 2) { if (hair > 2) { bare++; at = y + 1; } } else if (c > 2 && !at) hair++; }
+      for (let y = y0; y < y0 + (y1 - y0) * 0.55; y++) { let s = 0; for (let x = Math.max(0, c0 - w * 0.2 | 0); x < Math.min(w, c0 + w * 0.2); x++) if (!back[y * w + x] && !on[y * w + x] && human[y * w + x]) s++; const c = row.get(y) || 0; if (s > 3 && s > c * 2) { if (hair > 2) { bare++; at = y + 1; } } else if (c > 2 && !at) hair++; }
       if (bare > Math.max(2, h * 0.018)) { const kept = best.cells.filter(o => (o / w | 0) >= at); if (kept.length > best.cells.length * 0.78) best.cells = kept; }
     }
     /* How well this photo would do: all of the clothes in it, large, before a plain wall. */
@@ -311,8 +348,9 @@
     for (let y = 0; y < h; y++) { air(y * w); air(y * w + w - 1); } for (let x = 0; x < w; x++) { air(x); air(n - 1 - x); }
     while (queue.length) around(queue.pop(), air);
     const cx = mid(best.cells.map(o => o % w)), gap = Math.max(2, Math.round(w * 0.035), best.step + 1);
-    /* how far the piece goes to both sides of a column in one row; a thin gap such as a row of buttons is stepped over */
-    const run = (y, at) => { let a = -1, b = -1; for (let x = at, miss = 0; x >= 0 && miss <= gap; x--) if (on[y * w + x]) { a = x; miss = 0; } else miss++; for (let x = at, miss = 0; x < w && miss <= gap; x++) if (on[y * w + x]) { b = x + 1; miss = 0; } else miss++; return a < 0 && b < 0 ? null : [a < 0 ? at : a, b < 0 ? at : b]; };
+    /* how far the piece goes to both sides of a column in one row; a thin gap such as a row of buttons is stepped over, and in a brown print also the skin in an open neck */
+    const ends = best.cells.reduce((e, o) => [Math.min(e[0], o / w | 0), Math.max(e[1], o / w | 0)], [h, 0]), open = lerp(ends[0], ends[1], 0.4), one = (y, x) => shown && y < open && human[y * w + x] && Math.abs(x - cx) < w * 0.12 ? 0 : 1;
+    const run = (y, at) => { let a = -1, b = -1; for (let x = at, miss = 0; x >= 0 && miss <= gap; x--) if (on[y * w + x]) { a = x; miss = 0; } else miss += one(y, x); for (let x = at, miss = 0; x < w && miss <= gap; x++) if (on[y * w + x]) { b = x + 1; miss = 0; } else miss += one(y, x); return a < 0 && b < 0 ? null : [a < 0 ? at : a, b < 0 ? at : b]; };
     const rows = []; for (let y = 0; y < h; y++) { const e = run(y, cx); if (e && e[1] - e[0] > w * 0.06) rows.push([y, e[0], e[1]]); }
     if (rows.length < h * 0.1) return rest;
     const size = mid(rows.map(e => e[2] - e[1])), full = rows.filter(e => e[2] - e[1] > size * 0.42), y0 = full[0][0], y1 = full[full.length - 1][0] + 1, tall = y1 - y0, part = (from, to) => { const list = full.filter(e => e[0] >= lerp(y0, y1, from) && e[0] <= lerp(y0, y1, to)); return list.length ? [mid(list.map(e => e[1])), mid(list.map(e => e[2]))] : null; };
@@ -324,7 +362,11 @@
     const low = part(0.72, 0.95) || part(0.4, 1); if (!low) return rest;
     if (skirt) { const top = part(0, 0.08) || low; return Object.assign(done([[top[0], y0], [top[1], y0], [low[1], y1], [low[0], y1]]), { like: good }); }
     /* Sleeves beside the body make it look wider. The shoulders say how wide it can really be. */
-    const high = part(0.1, 0.18) || low, wide = Math.min(low[1] - low[0], (high[1] - high[0]) * (kind === 'dress' || kind === 'kurta' ? 1.3 : 1.1), tall * (kind === 'dress' || kind === 'kurta' ? 0.7 : 0.95)), cLow = (low[0] + low[1]) / 2, cTop = (cLow + (high[0] + high[1]) / 2) / 2, pit = y0 + tall * (1 - FLAT[kind][2] / (FLAT[kind][1] + 2));
+    const high = part(0.1, 0.18) || low, broad = high[1] - high[0];
+    /* A brown print with sleeves that touch the body all the way down: no gap shows where the body ends, and no bare arm either. */
+    let sleeved = false;
+    if (shown && low[1] - low[0] > broad * 0.85) { let c = 0, all = 0; for (let y = Math.round(lerp(y0, y1, 0.35)); y < lerp(y0, y1, 0.6); y++) { let s = 0; for (let x = Math.max(0, Math.round(low[0] - broad * 0.25)); x < Math.min(w, low[1] + broad * 0.25); x++) if ((x < low[0] || x > low[1]) && !back[y * w + x] && !hit[y * w + x] && human[y * w + x]) s++; all++; if (s > broad * 0.06) c++; } sleeved = c < all * 0.3; }
+    const wide = Math.min(low[1] - low[0], sleeved ? broad * 0.72 : 1e9, (high[1] - high[0]) * (kind === 'dress' || kind === 'kurta' ? 1.3 : 1.1), tall * (kind === 'dress' || kind === 'kurta' ? 0.7 : 0.95)), cLow = (low[0] + low[1]) / 2, cTop = (cLow + (high[0] + high[1]) / 2) / 2, pit = y0 + tall * (1 - FLAT[kind][2] / (FLAT[kind][1] + 2));
     /* The neck: where the person is narrowest, just above the clothes. Without a head in the photo, the top of the clothes. */
     let thin = null;
     for (let y = Math.round(y0 + tall * 0.03); y > Math.max(1, y0 - tall * 0.2); y--) { let a = -1, b = -1; for (let x = Math.round(cTop - wide * 0.45); x < cTop + wide * 0.45; x++) if (x > 0 && x < w && !back[y * w + x]) { if (a < 0) a = x; b = x + 1; } if (b - a > wide * 0.12 && (!thin || b - a < thin[1] - thin[0])) thin = [a, b]; }
@@ -332,18 +374,19 @@
     /* A face or only hair above the clothes tells the front from the back. One person's brown hair has the colour of another
        one's skin, so it is compared with the lighter part of this person's own skin. */
     let head = 0; const tones = [];
-    for (let y = Math.max(0, Math.round(y0 - tall * 0.34)); y < y0; y++) for (let x = Math.max(0, Math.round(middle - wide * 0.3)); x < Math.min(w, middle + wide * 0.3); x++) if (!back[y * w + x] && !hit[y * w + x] && !(wall.some(g => apart(lab[y * w + x], g.at, 0.2) < 7) && !skin(lab[y * w + x]) && lab[y * w + x][0] > 35)) { head++;   /* a shadow on the wall is no hair */ if (skin(lab[y * w + x])) tones.push(lab[y * w + x]); }
+    for (let y = Math.max(0, Math.round(y0 - tall * 0.34)); y < y0; y++) for (let x = Math.max(0, Math.round(middle - wide * 0.3)); x < Math.min(w, middle + wide * 0.3); x++) if (!back[y * w + x] && !hit[y * w + x] && !(wall.some(g => apart(lab[y * w + x], g.at, 0.2) < 7) && !human[y * w + x] && lab[y * w + x][0] > 35)) { head++;   /* a shadow on the wall is no hair */ if (human[y * w + x]) tones.push(lab[y * w + x]); }
     const tone = list => [0, 1, 2].map(e => mid(list.map(c => c[e]))), arms = [];
-    for (let y = Math.round(y0 + tall * 0.2); y < y1; y++) for (let x = 0; x < w; x++) if (!back[y * w + x] && !hit[y * w + x] && skin(lab[y * w + x])) arms.push(lab[y * w + x]);   /* beside the clothes, so not the trousers */
+    for (let y = Math.round(y0 + tall * 0.2); y < y1; y++) for (let x = 0; x < w; x++) if (!back[y * w + x] && !hit[y * w + x] && human[y * w + x]) arms.push(lab[y * w + x]);   /* beside the clothes, so not the trousers */
     tones.sort((a, b) => a[0] - b[0]); const light = tones.slice(Math.floor(tones.length * 0.6), Math.floor(tones.length * 0.8) + 1); let own = light.length ? tone(light) : null;
     if (own && arms.length > wide * tall * 0.02) { const arm = tone(arms); if (arm[0] > own[0]) own = arm; }
     const face = own ? tones.filter(c => apart(c, own) < 18).length : 0;
     const dots = done([[cTop - wide / 2, pit], [cTop + wide / 2, pit], [cLow + wide / 2, y1], [cLow - wide / 2, y1], [middle, y0 + tall * 0.04]]);
     /* Hands or arms in front of the clothes would end up on them, so another photo is better. */
-    let inside = 0, bare = 0; if (!skin(mid3(best.cells))) for (let y = Math.round(y0 + tall * 0.15); y < y1; y++) for (let x = Math.round(Math.max(0, cTop - wide * 0.45)); x < Math.min(w, cTop + wide * 0.45); x++) { inside++; if (!back[y * w + x] && skin(lab[y * w + x])) bare++; }
+    let inside = 0, bare = 0; if (!best.flesh && (!skin(mid3(best.cells)) || best.cells.filter(o => printed[o]).length > best.cells.length / 2)) for (let y = Math.round(y0 + tall * 0.15); y < y1; y++) for (let x = Math.round(Math.max(0, cTop - wide * 0.45)); x < Math.min(w, cTop + wide * 0.45); x++) { inside++; if (!back[y * w + x] && human[y * w + x]) bare++; }
     const turned = Math.abs(middle - cTop) / wide;
     /* Bare arms beside the clothes from the elbow down: the sleeves are short. Hands alone: they are long. */
-    let arm = 0, seen = 0; if (!best.flesh) for (let y = Math.round(y0 + tall * 0.38); y < Math.min(y1, y0 + tall * (kind === 'kurta' || kind === 'dress' ? 0.68 : 0.95)); y++) { let c = 0; for (let x = Math.round(Math.max(0, cTop - wide * 1.3)); x < Math.min(w, cTop + wide * 1.3); x++) if (Math.abs(x - cTop) > wide * 0.38 && !back[y * w + x] && !hit[y * w + x] && skin(lab[y * w + x])) c++; seen++; if (c > Math.max(1, wide * 0.05)) arm++; }
+    const beside = shown ? widest(widest(printed, true, 1, 3), false, 1, 3) : back;   /* the very edge of a brown sleeve looks like an arm */
+    let arm = 0, seen = 0; if (!best.flesh) for (let y = Math.round(y0 + tall * 0.38); y < Math.min(y1, y0 + tall * (kind === 'kurta' || kind === 'dress' ? 0.68 : 0.95)); y++) { let c = 0; for (let x = Math.round(Math.max(0, cTop - wide * 1.3)); x < Math.min(w, cTop + wide * 1.3); x++) if (Math.abs(x - cTop) > wide * 0.38 && !back[y * w + x] && !beside[y * w + x] && !hit[y * w + x] && human[y * w + x]) c++; seen++; if (c > Math.max(1, wide * 0.05)) arm++; }
     const sleeves = best.flesh || seen < 8 ? null : arm / seen;
     /* How long the clothes are, as a share of the person, when the photo shows them from head to toe. Below the feet may be a floor. */
     let feet = y1; for (let y = y1, gone = 0; y < h && gone < 3; y++) { let c = 0; for (let x = 0; x < w; x++) c += !back[y * w + x]; if (c > wide * 2) break; if (c > 1) { feet = y; gone = 0; } else gone++; }
@@ -431,7 +474,7 @@
   };
 
   /* Goes up when the cutting gets better, so that photos kept earlier are cut again. */
-  WP.PHOTO_RULES = 2;
+  WP.PHOTO_RULES = 3;
 
   /* ---------- Keeping them ----------
      Photos are too large for the place where sizes are kept, so they have their own on this device. If the browser

@@ -694,7 +694,7 @@ async def shop(b, photos=False):
             await wait(500); again = (await stored())[-1]
             if again['color'] != '#aabbcc': break
         row = await pg.evaluate('''async id => { const db = await new Promise(ok => { const r = indexedDB.open('wearperfect', 1); r.onsuccess = () => ok(r.result); }), r = db.transaction('photos').objectStore('photos').get(id); return new Promise(ok => { r.onsuccess = () => ok([r.result.made, JSON.stringify(r.result.frontPhoto.dots)]); }); }''', again['photo'])
-        check('clothes from an earlier version repair themselves', again['color'] != '#aabbcc' and again.get('short') is True and row[0] == 2 and abs(json.loads(row[1])[0][0] - json.loads(old)[0][0]) < 0.06, str([again['color'], again.get('short'), row, old]))
+        check('clothes from an earlier version repair themselves', again['color'] != '#aabbcc' and again.get('short') is True and row[0] == 3 and abs(json.loads(row[1])[0][0] - json.loads(old)[0][0]) < 0.06, str([again['color'], again.get('short'), row, old]))
         await pg.close()
 
         # on a phone
@@ -729,6 +729,7 @@ async def shop(b, photos=False):
     check('the size table is filled in', 'M 42 28' in ' '.join((await T('#chartSeen')).split()), await T('#chartSeen'))
     check('a front and a back were picked, and called a guess', await pg.get_attribute('[data-pic="0"]', 'aria-pressed') == 'true' and 'guess' in (await T('#photos')).lower())
     shown = await seen('yellow'); check('the big figure shows it before it is saved, and says so', shown > 60 and await T('#trialName') == 'Not saved yet' and not await pg.locator('#verdict').is_visible() and await count('#sleeveAsk') == 0, str(shown))
+    help_ = ' '.join((await T('#dotHelp')).split()); check('the dots are explained, each colour with its place', all(x in help_ for x in ('What are the dots for?', 'Blue dot: the middle of the neck', 'Two red dots at the top: just under the arms', 'Two red dots at the bottom: the bottom corners')) and await count('#dotHelp i.blue') == 1 and await count('#dotHelp i.red') == 2, help_)
     await pg.screenshot(path=str(OUT / 'shop-form.png'))
     await click('#photos .seg [data-v=back]', 1500); check('the photo with only hair is the back', await pg.get_attribute('[data-pic="1"]', 'aria-pressed') == 'true')
     check('a photo that cannot be opened is left out', await pg.locator('[data-pic="2"]').is_hidden())
@@ -799,7 +800,7 @@ async def shop(b, photos=False):
     check('and it never leaves the device', len(asked) == n)
     # trousers take the cloth only; changing the kind asks for other places
     await click('#addOwn'); await click('[data-kind=jeans]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1200)
-    check('trousers ask for a piece of the cloth', await count('.grip') == 4 and 'onto one leg' in await T('#photos') and await count('#photos .seg') == 0); await click('[data-kind=dress]', 1500); check('a dress asks for its own dots', await count('.grip') == 5)
+    check('trousers ask for a piece of the cloth', await count('.grip') == 4 and 'put it on one leg' in await T('#dotHelp') and await count('#dotHelp i.blue') == 0 and await count('#photos .seg') == 0); await click('[data-kind=dress]', 1500); check('a dress asks for its own dots', await count('.grip') == 5)
     n = len(await stored()); await click('#addBack', 800); check('going back adds nothing', len(await stored()) == n and await count('#addForm') == 0, str(len(await stored())))
     check('and the figure wears its own clothes again', await count('#trialName') == 0 and await pg.locator('#verdict').is_visible() and await pg.evaluate("WP.OWN.every(g => g.id !== 'own_trial')"))
     await pg.close()

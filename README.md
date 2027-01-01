@@ -46,7 +46,7 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   person adds the photos or screenshots, and pastes the words and the size table; the same steps follow. A size table
   that is missing is asked for, never made up: without one the garment can still be worn, as "Size not known".
   A photo puts the real cloth, colour and print on the figure (`js/photo.js`). The app guesses which photo is the front
-  and which the back, and where the garment is in it; five dots can be dragged to correct that. From a photo of trousers
+  and which the back, and where the garment is in it; five dots can be dragged to correct that, and a short text under the photo says what each dot is for. From a photo of trousers
   only the cloth is taken. A collar, cuffs and bands of another plain colour keep that colour. Bare arms in the photo mean
   short sleeves, and a photo from head to toe says how long the clothes are; both are only guesses for what nobody gave a
   number for, and "Sleeves: Long or Short" can be changed in the form. On a computer the figure wears
