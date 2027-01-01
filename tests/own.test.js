@@ -196,6 +196,9 @@ for (const c of ['silk', 'jersey', 'cotton', 'leather']) {
 
 /* A jacket is cut to go round what is worn under it. */
 const shirt = WP.buildGarment(own('shirt', 'cotton', [{ chest: 112, waist: 104, hip: 114, length: 70 }]), 'S0', s, 'female', {});
+/* a chart of people, once in inches and below it again in centimetres */
+const folk = [['S', 34, 26.5, 37.5], ['M', 36, 28.5, 39.5], ['L', 38.5, 31, 42]], halves = WP.readChart('Size\tBust\tWaist\tHip\n' + folk.map(r => `${r[0]}\t${r[1]}"\t${r[2]}"\t${r[3]}"`).concat(folk.map(r => r.map((v, i) => i ? (v * 2.54).toFixed(1) : v).join('\t'))).join('\n'), 'dress', 'in');
+assert.deepStrictEqual([halves.unit, halves.rows.length, halves.rows[1].chest, halves.lost], ['in', 3, 36, []]); assert.strictEqual(WP.fromChart(halves, 'dress', 'female', { unit: 'in', flat: true, of: 'cloth' }).person, true, 'it still asks whether these are people');
 const jacket = opts => WP.buildGarment(own('jacket', 'wool', [{ chest: 116, waist: 108, hip: 116, length: 66 }]), 'S0', s, 'female', opts);
 const y = WP.frame(s, 'female').y.waist, over = jacket({ layer: 1, under: shirt.girthAt, inside: [shirt.outline], underArm: shirt.armGirthAt });
 assert(over.girthAt(y) > shirt.girthAt(y), 'the jacket goes round the shirt');

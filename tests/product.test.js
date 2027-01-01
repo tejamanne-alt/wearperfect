@@ -44,8 +44,9 @@ function person(o) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const dx = Math.abs(x - 150), body = y >= 90 && y < 290 && dx < 62, sleeve = y >= 95 && y < 190 && dx < 62 + 34 * Math.min(1, (y - 90) / 40) && dx >= 62, arm = y >= 190 && y < 300 && dx > 74 && dx < 92, leg = y >= 285 && dx < 58;
     let c = hex(o.wall || WALL);
-    if (Math.hypot(dx, y - 50) < 27) c = hex(o.back || y < 34 ? HAIR : SKIN); else if (y > 70 && y < 92 && dx < 15) c = hex(SKIN);
-    if (arm) c = hex(SKIN); if (leg) c = hex('#2e4468'); if (body || sleeve) c = (body && o.paint && o.paint(x, y)) || top.map(v => v * (o.shade ? 0.75 + 0.25 * Math.cos((x - 150) / 62) : 1));
+    if (Math.hypot(dx, y - 50) < 27) c = hex(o.back || y < 34 ? o.hair || HAIR : o.skin || SKIN); else if (y > 70 && y < 92 && dx < 15) c = hex(o.skin || SKIN);
+    if (arm) c = hex(o.skin || SKIN); if (leg) c = hex('#2e4468'); if (body || sleeve) c = (body && o.paint && o.paint(x, y)) || top.map(v => v * (o.shade ? 0.75 + 0.25 * Math.cos((x - 150) / 62) : 1));
+    if (o.across && y > 178 && y < 196 && x > 80 && x < 196) c = hex(o.skin || SKIN);   /* an arm in front */
     put(x, y, c);
   }
   return { data, w, h };
@@ -57,6 +58,15 @@ for (const [top, hint] of [['#b5322e', null], ['#1f4d8a', '#3f6fb5'], ['#2f7d4f'
   assert.strictEqual(dots.back, false, 'a face: the front'); assert.strictEqual(WP.guessDots(person({ top, back: true }), 'tee', hint).back, true, 'only hair: the back');
   const cut = WP.cutPhoto(img, dots, 'tee'); colourNear(cut.colour, top, 14, 'its colour'); for (const [x, y] of [[0.5, 0.5], [0.05, 0.5], [0.95, 0.9], [0.3, 0.2]]) px(cut.side, x, y).forEach((v, i) => assert(Math.abs(v - hex(cut.colour)[i]) < 22, 'no wall, arm or leg on the clothes of ' + top + ' at ' + x + ', ' + y));
 }
+/* every colour of skin, with the clothes that are hardest next to it: many small flowers, no large colour, and then a face is the largest plain part */
+const flowers = (x, y) => { const c = (Math.floor(x / 5) * 7 + Math.floor(y / 5) * 13) % 4; return [[226, 120, 70], [240, 236, 228], [70, 92, 150], [205, 150, 120]][c]; };
+for (const tone of ['#f0cdb4', '#c98f6c', '#8a5a40', '#573e3a', '#4a3029']) {
+  const all = person({ top: '#e27846', paint: flowers, skin: tone, hair: '#15110f' }), d = WP.guessDots(all, 'shirt', '#2a51ad');
+  assert(d[0][1] * 400 > 110 && d[2][1] * 400 > 250 && d[1][0] * 300 > 190 && d[0][0] * 300 < 110, 'the clothes, not the face, for skin ' + tone + ': ' + JSON.stringify(d)); assert.strictEqual(d.back, false, 'a front, for skin ' + tone);
+  const plain = { top: '#2f7d4f', skin: tone, hair: '#15110f' }; assert.strictEqual(WP.guessDots(person(plain), 'tee', null).back, false, 'front ' + tone); assert.strictEqual(WP.guessDots(person(Object.assign({ back: true }, plain)), 'tee', null).back, true, 'back ' + tone);
+  const armed = person(Object.assign({ across: true }, plain)), da = WP.guessDots(armed, 'tee', '#2f7d4f'), ca = WP.cutPhoto(armed, da, 'tee'); assert(da.like < WP.guessDots(person(plain), 'tee', '#2f7d4f').like, 'a photo without an arm in front is better'); for (const x of [0.15, 0.4, 0.6]) assert(px(ca.side, x, 0.53)[1] > px(ca.side, x, 0.53)[0], 'no arm on the clothes, skin ' + tone);
+}
+assert.strictEqual(WP.guessDots(person({ top: '#2f7d4f', hair: '#5a4030', back: true }), 'tee', null).back, true, 'brown hair is no face');
 /* a print keeps its place and its side, and stays off the sleeves */
 const print = (x, y) => x > 170 && x < 200 && y > 130 && y < 160 ? [250, 220, 40] : null, shirt = person({ top: '#1f4d8a', paint: print }), side = WP.cutPhoto(shirt, WP.guessDots(shirt, 'tee', null), 'tee');
 const yellow = []; for (let y = 0; y < 50; y++) for (let x = 0; x < 50; x++) { const c = px(side.side, (x + 0.5) / 50, (y + 0.5) / 50); if (c[0] > 180 && c[2] < 120) yellow.push([x / 50, y / 50]); }

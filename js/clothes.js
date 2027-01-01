@@ -338,19 +338,19 @@
     const pair = top.some(h => h && h.key && h.unit === 'cm' && top.some(o => o && o.key === h.key && o.unit === 'in')), both = pair || cells.filter(twice).length > cells.length / 2;
     const plainest = z => top.map((h, i) => ({ h, i })).filter(x => x.h && (z === x.h.key || z === '_' + x.h.place)).sort((a, b) => (pair ? (b.h.unit === want) - (a.h.unit === want) : 0) || a.h.plain - b.h.plain || a.i - b.i);
     /* each place is read from the heading with the plainest name; the next one only fills its holes */
-    const used = keys.map(z => [z, plainest(z)]).filter(x => x[1].length).sort((a, b) => a[1][0].i - b[1][0].i), rows = [], lost = [], seen = new Set();
+    const used = keys.map(z => [z, plainest(z)]).filter(x => x[1].length).sort((a, b) => a[1][0].i - b[1][0].i), rows = [], kept = [], lost = [], seen = new Set();
     const valueIn = (r, list) => { for (const x of list) { const v = number(r[x.i] || '', want); if (v !== null && v > 0) return v; } };
     body.forEach((r, i) => {
       const size = called[i], row = { size }, last = rows[rows.length - 1];
       if (!size || (seen.has(size) && called[i - 1] !== size)) return;   /* a second table, often in the other unit */
       used.forEach(([z, list]) => { const v = valueIn(r, list.filter(x => x.h.plain < 5 || list[0].h.plain >= 5)); if (v !== undefined) row[z] = v; });
       if (seen.has(size)) { if (!lost.includes(size) && Object.keys(row).some(z => row[z] !== last[z])) lost.push(size); }
-      else if (Object.keys(row).length > 1) { rows.push(row); seen.add(size); }
+      else if (Object.keys(row).length > 1) { rows.push(row); kept.push(r); seen.add(size); }
     });
     if (!rows.length) return null;
     const cm = CM.test(all), inch = INCH.test(all) || (!cm && (/\bin\b/.test(all) || body.some(r => r.slice(1).some(c => /[¼-¾⅛-⅞]|\d[\s-]+\d{1,2}\s*[/⁄]\s*(2|4|8|16|32)(?!\d)/.test(c)))));   /* nobody writes 3/8 of a centimetre */
     /* chest, waist and hips by those very names, also when this kind of clothing has no use for one of them */
-    const three = ['chest', 'waist', 'hip'].map(z => { const list = plainest('_' + z); return [z, list.length ? middle(body.map(r => valueIn(r, list)).filter(Boolean)) : 0]; });
+    const three = ['chest', 'waist', 'hip'].map(z => { const list = plainest('_' + z); return [z, list.length ? middle(kept.map(r => valueIn(r, list)).filter(Boolean)) : 0]; });
     return { unit: both ? want : cm && inch ? null : cm ? 'cm' : inch ? 'in' : null, rows: rows.slice(0, MOST), lost,
       says: Object.fromEntries(used.map(([z, list]) => [z, { way: list[0].h.way, neck: list[0].h.neck, seam: list[0].h.seam }])), trio: three.every(x => x[1]) ? Object.fromEntries(three) : null };
   };

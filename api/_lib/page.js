@@ -70,6 +70,8 @@ function hiddenTables(script) {
   }
   return out;
 }
+/* a page also holds tables about privacy and delivery */
+const ABOUT_CLOTHES = /^(fabric|material|composition|cloth|fit|care|wash|sleeves?|collar|neck|pattern|print|length|colou?r|occasion|style|weave|weight|closure|pockets?|brand|type|size|country|gsm|stretch|lining)\b/i;
 const isChart = rows => rows.length > 1 && rows.slice(1).filter(r => r.slice(1).some(c => /^\D{0,3}\d{1,3}(\D|$)/.test(c))).length >= 1 && rows.some(r => r.length > 1 && /chest|bust|waist|hip|length|shoulder|sleeve|inseam|thigh|size|armpit|pit to pit/i.test(r.join(' ')));
 
 /* ---------- What the page says for search engines ---------- */
@@ -139,7 +141,7 @@ function read(text, url) {
     const rows = tableText(t), text = rows.map(r => r.join('\t')).join('\n').slice(0, 5000);
     if (!rows.length || had.has(text)) return;
     had.add(text);
-    if (isChart(rows)) { if (charts.length < 8) charts.push(text); } else if (rows.every(r => r.length === 2)) rows.forEach(r => add(r[0], r[1]));
+    if (isChart(rows)) { if (charts.length < 8) charts.push(text); } else if (rows.every(r => r.length === 2) && rows.some(r => ABOUT_CLOTHES.test(r[0]))) rows.forEach(r => add(r[0], r[1]));
   });
   pieces(body, bodyLow, 'dl', 20).forEach(d => d.inside.split(/<dt\b/i).slice(1, 30).forEach(x => { const [k, v] = ('<dt' + x).split(/<dd\b/i); if (v) add(words(k, 60), words('<dd' + v, 200)); }));
 
@@ -148,7 +150,7 @@ function read(text, url) {
   body.slice(from).replace(/[\r\n]+/g, ' ').replace(BLOCK, '\n').split('\n').some(l => {
     if (l.length > 3000) return false;
     const text = words(l, 400);
-    if (text.length > 7 && text.length < 200 && /cotton|linen|polyester|viscose|rayon|wool|silk|denim|elastane|spandex|lycra|nylon|fabric|material|\bfit\b|model|wearing|sleeve|collar|neck|\bgsm\b|machine wash|length/i.test(text) && !/cookie|sign in|log in|javascript|size (chart|guide)|deliver|return|shipping/i.test(text) && !lines.includes(text) && !about.includes(text)) lines.push(text);
+    if (text.length > 7 && text.length < 200 && /cotton|linen|polyester|viscose|rayon|wool|silk|denim|elastane|spandex|lycra|nylon|fabric|material|\bfit\b|model|wearing|sleeve|collar|neck|\bgsm\b|machine wash|length/i.test(text) && !/cookie|sign in|log in|javascript|size (chart|guide)|deliver|return|shipping|chat now|\btape\b|^measure |your arm|<[a-z/!]|[a-z]=["']/i.test(text) && !lines.includes(text) && !about.includes(text)) lines.push(text);
     return lines.length > 24;
   });
   lines.forEach(l => { const m = /^([A-Za-z][A-Za-z /&-]{1,28}?)\s*:\s*(.{1,150})$/.exec(l); if (m) add(m[1], m[2]); });
@@ -158,6 +160,7 @@ function read(text, url) {
   const photos = [], names = new Set(), short = title.toLowerCase().slice(0, 24), take = p => {
     let u; try { u = new URL(plain(p.url), url); } catch (e) { return; }
     if (u.protocol === 'http:') u.protocol = 'https:';
+    if (/size[\s_-]*(chart|guide)/i.test(p.alt || '') || /(^|[-_/])(size-?_?)?(chart|guide)s?\b/i.test(u.pathname)) return;   /* a picture of a table is no photo of the clothes */
     if (u.protocol !== 'https:' || u.username || u.port || u.href.length > 1000 || /\.(svg|gif|mp4|webm|js|css)$/i.test(u.pathname) || /\b(logo|icon|sprite|placeholder|badge)\b/i.test(u.pathname)) return;
     ['width', 'w', 'h', 'height', 'wid', 'hei'].forEach(k => u.searchParams.delete(k));
     const name = u.pathname.replace(/_(?:\d+x\d*|x\d+|small|medium|large|grande|master)(?=\.[a-z]+$)/i, '');

@@ -86,12 +86,14 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 ## Tested so far
 - The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px (the Measure view also at 320), with a stand-in
   for the artifact database and downloads, and as an ordinary web page without them. It has not been tried by real first-time users.
-- Product links: on 1 January 2027 pages of Snitch were read, from the developer's computer. Fabindia, Everlane
-  and Allbirds allow it in their robots.txt but answered "too many requests". Gant (India) and Myntra did not let the
-  reader in, so for those the photos and words have to be added by hand. Not yet tried from the online server.
-- Photos on the figure were tried on real photos of six garments from one shop, front and back. The guess
-  of front or back was right on 35 of 36 photos from that shop; other shops' photos may do worse. The photos in the
-  tests are drawn by code.
+- Product links: on 1 January 2027 the page reader was tried from a private test copy on Vercel. It read products of
+  Snitch, Fabindia, Everlane and Allbirds: name, price, photos and sizes each time, and a size table at Fabindia and for
+  one Everlane dress. Myntra's robots.txt refuses it, and so did Gant (India) from the developer's computer: for those the
+  photos and words have to be added by hand.
+- Photos were tried on 49 product photos of ten garments from those four shops, never stored here. In the 34 looked at one
+  by one the clothes were found each time, once with the neck too high. All six photos from behind were told from the
+  fronts; two close-ups were taken for a back, so the app uses a back only when it also shows the whole garment well. The
+  tests draw their own photos, with people from very light to very dark skin.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
   development mannequins. On the Meshy pair the files pass the in-app checker apart from the
@@ -108,9 +110,9 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
   and the app says so. Replace them with a shop's chart of the clothes themselves (measured flat, not body
   sizes). Until then a chart can be pasted under "Add your own clothes".
 - A photo changes the cloth, not the cut: there are no hoods, lapels, pleats or trims, and one neckline for each kind.
-  Collars, cuffs and sleeves get the plain cloth, so a print on a sleeve is not shown. Without a photo of the back, the
-  back is plain cloth. The sides, which no photo shows, are filled in. Arms, hair or a bag in front of the clothes leave
-  a place that is filled with cloth, and a person who stands turned away hides part of a print. On trousers the pockets
+  Collars, cuffs and sleeves get the plain cloth, so a print on a sleeve is not shown. Without a photo of the back, a
+  piece of the front's cloth is repeated there, without a print that is only on the front. The sides, which no photo shows, are filled in. An arm that reaches in
+  front of the clothes is filled with cloth; hands held before the middle, hair or a bag can still show, and a person who stands turned away hides part of a print. On trousers the pockets
   and seams are drawn, not taken from the photo. Colours are only as true as the shop's light.
 - Jeans are drawn with straight legs until their leg opening is known. The stretch and softness of each cloth are typical
   values, not measured on real fabric.

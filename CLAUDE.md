@@ -79,7 +79,8 @@ shop is untrusted: it goes in with `textContent`. A garment record carries `shop
 IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.
 
 `WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
-everything else; legs use only `tile`. Real people's photos never go into this repository; tests draw their own.
+everything else; legs use only `tile`. It must never take a face or an arm for clothes, for any skin: `skin` and the tests in
+`tests/product.test.js` cover very light to very dark. Real people's photos never go into this repository; tests draw their own.
 
 ## How the screen works
 `render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
@@ -141,8 +142,10 @@ When a phone takes the graphics memory back, three.js restores itself but draws 
 https://wearperfect.vercel.app is the Vercel project `wearperfect` (team `astralumen`). It is NOT linked to
 this repository yet, because Vercel's GitHub app is not installed on the owner's GitHub account. Until it is, a
 push does not update the site: each deployment is a small build script that downloads one commit from
-GitHub and keeps `index.html`, `css`, `js`, `fonts` and `models`. From the product link on it also needs `api/shop.js` and
-`api/_lib/*.js` among its own files, or links cannot be read. Once linked, a push to `main` updates it, and
+GitHub and keeps `index.html`, `css`, `js`, `fonts` and `models`. Since the product link it must also
+carry the page reader: the script writes `.vercel/output` itself (`config.json` with `{"version":3,"routes":[{"handle":"filesystem"}]}`,
+the site in `static/`, and `functions/api/shop.func/` with the folder `api` and a `.vc-config.json`: runtime `nodejs22.x`, handler
+`api/shop.js`, launcherType `Nodejs`, maxDuration 20). Without it the site works, but says it cannot read links. Once linked, a push to `main` updates it, and
 `vercel.json` and `.vercelignore` do the same job. The app itself has no build step.
 
 ## Not done

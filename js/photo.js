@@ -25,6 +25,8 @@
   }
   const LIGHT = 0.55;   /* folds change how light a cloth is more than they change its colour */
   const apart = (p, q, k) => Math.hypot((p[0] - q[0]) * (k || LIGHT), p[1] - q[1], p[2] - q[2]);
+  /* Skin, from light to very dark: the darker it is, the less yellow it has. */
+  const skin = c => c[0] > 15 && c[0] < 88 && c[1] > (c[0] < 60 ? 5 : 7) && c[1] < 28 && c[2] > Math.max(lerp(2.8, 8, clamp((c[0] - 20) / 45, 0, 1)), c[1] * 0.42) && c[2] < 32;
   const hexOf = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
   /* The few colours a set of points is made of, the most common first. */
   function groups(list, n) {
@@ -102,6 +104,17 @@
     const foreign = o => !seen[o] || own.every(g => apart(lab[o], g.at) > g.near), push = o => { if (!out[o] && foreign(o)) { out[o] = 1; queue.push(o); } };
     for (let i = 0; i < W; i++) { push(i); push((H - 1) * W + i); }
     for (let j = 0; j < H; j++) { push(j * W); push(j * W + W - 1); }
+    /* An arm in front of the clothes is skin that comes in from an edge, in one or two large pieces. Many pieces are a pattern. */
+    if (!skin(own[0].at)) {
+      const was = new Uint8Array(n), arms = [];
+      for (let s = 0; s < n; s++) {
+        if (was[s] || !seen[s] || !skin(lab[s])) continue;
+        const piece = [s]; was[s] = 1; let edge = false;
+        for (let c = 0; c < piece.length; c++) { const o = piece[c], i = o % W; if (i < 2 || i > W - 3 || o < W * 2 || o >= n - W * 2) edge = true; [i ? o - 1 : o, i < W - 1 ? o + 1 : o, o >= W ? o - W : o, o < n - W ? o + W : o].forEach(q => { if (!was[q] && seen[q] && skin(lab[q])) { was[q] = 1; piece.push(q); } }); }
+        if (piece.length > n * 0.006) arms.push({ piece, edge });
+      }
+      if (arms.length < 5) arms.filter(a => a.edge).forEach(a => a.piece.forEach(o => { if (!out[o]) { out[o] = 1; queue.push(o); } }));
+    }
     while (queue.length) { const o = queue.pop(), i = o % W, j = (o / W) | 0; if (i) push(o - 1); if (i < W - 1) push(o + 1); if (j) push(o - W); if (j < H - 1) push(o + W); }
     let keep = Float32Array.from(out, v => v ? 0 : 1);
     keep = soften(keep, W, H, 3, 3).map((v, o) => clamp((v - 0.72) / 0.28, 0, 1) * clear[o % W]);   /* a little inside the edge, where colours mix */
@@ -183,14 +196,19 @@
     while (queue.length) { const o = queue.pop(); around(o, q => go(q, o)); }
     const body = []; for (let o = 0; o < n; o++) if (!back[o]) body.push(o);
     if (body.length < n * 0.04) return rest;
-    const want = hint && labOf(...[1, 3, 5].map(i => parseInt(hint.slice(i, i + 2), 16))), skin = c => c[0] > 17 && c[0] < 88 && c[1] > (c[0] < 32 ? 8 : 7) && c[1] < 28 && c[2] > 8 && c[2] < 32;
+    const want = hint && labOf(...[1, 3, 5].map(i => parseInt(hint.slice(i, i + 2), 16)));
     /* Light and shadow on one cloth count as one colour, and pieces side by side as one garment: a row of buttons may part them. */
     const found = groups(body.filter((_, i) => i % 3 === 0).map(o => lab[o]), 8), sets = found.map(g => found.filter(q => apart(g.at, q.at, 0.22) < 8));
     /* where to expect it: in a photo from head to toe a shirt is high up */
     const bx = body.map(o => o % w), by = body.map(o => o / w | 0).sort((a, b) => a - b), from = by[by.length * 0.01 | 0], to = by[by.length * 0.99 | 0], lean = mid(bx.slice().map(x => Math.abs(x - w / 2))) * 4, whole = (to - from) > 2.4 * Math.max(lean, w * 0.2) && to - from > h * 0.6, hope = whole ? (from + (to - from) * (legs || skirt ? 0.68 : 0.33)) / h : legs || skirt ? 0.62 : 0.48;
+    /* A busy print has no colour of its own that is large enough; it is found as the part where the colours change all the time. */
+    const busy = new Uint8Array(n), print = new Uint8Array(n), box = (o, r, fn) => { const x = o % w, y = o / w | 0; for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v++) for (let u = Math.max(0, x - r); u <= Math.min(w - 1, x + r); u++) if (!back[v * w + u]) fn(v * w + u); };
+    body.forEach(o => { const sum = [0, 0, 0]; let c = 0, d = 0; box(o, 2, q => { c++; for (let e = 0; e < 3; e++) sum[e] += lab[q][e]; }); const m = sum.map(v => v / c); box(o, 2, q => { d += apart(lab[q], m); }); busy[o] = d / c > 7 ? 1 : 0; });
+    let much = 0; body.forEach(o => { let c = 0, d = 0; box(o, 4, q => { c++; d += busy[q]; }); if (d > c * 0.75) { much++; box(o, 2, q => { print[q] = 1; }); } });
+    const mid3 = cells => [0, 1, 2].map(e => mid(cells.filter((_, i) => i % 3 === 0).map(o => lab[o][e])));
     let best = null;
-    sets.forEach((set, i) => {
-      const mark = new Uint8Array(n), is = o => !back[o] && !mark[o] && set.some(g => apart(lab[o], g.at, 0.4) < Math.max(10, g.near * 0.8)), list = [];
+    sets.concat(much > n * 0.02 ? [null] : []).forEach((set, i) => {
+      const mark = new Uint8Array(n), is = o => !back[o] && !mark[o] && (set ? set.some(g => apart(lab[o], g.at, 0.4) < Math.max(10, g.near * 0.8)) : print[o]), list = [];
       body.forEach(start => {
         if (!is(start)) return;
         const cells = [start]; mark[start] = 1;
@@ -206,7 +224,9 @@
         const near = list.filter(p => p !== big && p.cells.length > big.cells.length * 0.12 && Math.min(p.y1, big.y1) - Math.max(p.y0, big.y0) > (p.y1 - p.y0) * 0.7); let cells = big.cells, x0 = big.x0, x1 = big.x1, step = 0;
         for (let more = true; more;) { more = false; near.forEach((p, i) => { if (p && p.x0 < x1 + w * 0.05 && p.x1 > x0 - w * 0.05) { step = Math.max(step, p.x0 - x1, x0 - p.x1); cells = cells.concat(p.cells); x0 = Math.min(x0, p.x0); x1 = Math.max(x1, p.x1); near[i] = null; more = true; } }); }
         const mx = cells.reduce((s, o) => s + o % w, 0) / cells.length / w, my = cells.reduce((s, o) => s + (o / w | 0), 0) / cells.length / h;
-        const score = Math.sqrt(cells.length / n) * (1 - Math.abs(mx - 0.5)) * Math.exp(-(((my - hope) / (whole ? 0.17 : 0.3)) ** 2)) * (want ? Math.exp(-apart(found[i].at, want, 0.4) / 16) : skin(found[i].at) ? 0.5 : 1);
+        const meant = set && want && apart(found[i].at, want, 0.4) < 12;
+        if (set && skin(found[i].at) && !meant && cells.length < body.length * 0.25) return;   /* a face, an arm or a leg */
+        const score = Math.sqrt(cells.length / n) * (1 - Math.abs(mx - 0.5)) * Math.exp(-(((my - hope) / (whole ? 0.17 : 0.3)) ** 2)) * (!set ? (want ? 0.55 : 0.8) : want ? Math.exp(-apart(found[i].at, want, 0.4) / 16) : skin(found[i].at) ? 0.5 : 1);
         if (!best || score > best.score) best = { score, cells, step };
       });
     });
@@ -236,12 +256,20 @@
     let thin = null;
     for (let y = Math.round(y0 + tall * 0.03); y > Math.max(1, y0 - tall * 0.2); y--) { let a = -1, b = -1; for (let x = Math.round(cTop - wide * 0.45); x < cTop + wide * 0.45; x++) if (x > 0 && x < w && !back[y * w + x]) { if (a < 0) a = x; b = x + 1; } if (b - a > wide * 0.12 && (!thin || b - a < thin[1] - thin[0])) thin = [a, b]; }
     const neck = thin && thin[1] - thin[0] < wide * 0.6 ? thin : part(0, 0.05) || high, middle = clamp((neck[0] + neck[1]) / 2, cTop - wide * 0.3, cTop + wide * 0.3);
-    /* A face or only hair above the clothes tells the front from the back. */
-    let head = 0, face = 0;
-    for (let y = Math.max(0, Math.round(y0 - tall * 0.34)); y < y0; y++) for (let x = Math.max(0, Math.round(middle - wide * 0.3)); x < Math.min(w, middle + wide * 0.3); x++) if (!back[y * w + x] && !hit[y * w + x]) { head++; if (skin(lab[y * w + x])) face++; }
+    /* A face or only hair above the clothes tells the front from the back. One person's brown hair has the colour of another
+       one's skin, so it is compared with the lighter part of this person's own skin. */
+    let head = 0; const tones = [];
+    for (let y = Math.max(0, Math.round(y0 - tall * 0.34)); y < y0; y++) for (let x = Math.max(0, Math.round(middle - wide * 0.3)); x < Math.min(w, middle + wide * 0.3); x++) if (!back[y * w + x] && !hit[y * w + x]) { head++; if (skin(lab[y * w + x])) tones.push(lab[y * w + x]); }
+    const tone = list => [0, 1, 2].map(e => mid(list.map(c => c[e]))), arms = [];
+    for (let y = Math.round(y0 + tall * 0.2); y < y1; y++) for (let x = 0; x < w; x++) if (!back[y * w + x] && !hit[y * w + x] && skin(lab[y * w + x])) arms.push(lab[y * w + x]);   /* beside the clothes, so not the trousers */
+    tones.sort((a, b) => a[0] - b[0]); const light = tones.slice(Math.floor(tones.length * 0.6), Math.floor(tones.length * 0.8) + 1); let own = light.length ? tone(light) : null;
+    if (own && arms.length > wide * tall * 0.02) { const arm = tone(arms); if (arm[0] > own[0]) own = arm; }
+    const face = own ? tones.filter(c => apart(c, own) < 18).length : 0;
     const dots = done([[cTop - wide / 2, pit], [cTop + wide / 2, pit], [cLow + wide / 2, y1], [cLow - wide / 2, y1], [middle, y0 + tall * 0.04]]);
+    /* Hands or arms in front of the clothes would end up on them, so another photo is better. */
+    let inside = 0, bare = 0; if (!skin(mid3(best.cells))) for (let y = Math.round(y0 + tall * 0.15); y < y1; y++) for (let x = Math.round(Math.max(0, cTop - wide * 0.45)); x < Math.min(w, cTop + wide * 0.45); x++) { inside++; if (!back[y * w + x] && skin(lab[y * w + x])) bare++; }
     const turned = Math.abs(middle - cTop) / wide;
-    return Object.assign(dots, { like: good * (1 - turned), back: head > wide * tall * 0.03 && face < head * 0.53 });
+    return Object.assign(dots, { like: good * (1 - turned) * (1 - Math.min(0.5, bare / Math.max(1, inside) * 5)), back: cut <= 0.12 && head > wide * tall * 0.03 && face < head * 0.46 });
   };
   WP.goodDots = d => Array.isArray(d) && (d.length === 4 || d.length === 5) && d.every(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && v >= 0 && v <= 1)) ? d.map(p => p.map(v => Math.round(v * 1e4) / 1e4)) : null;
 
