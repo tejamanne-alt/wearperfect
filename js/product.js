@@ -64,9 +64,11 @@
   /* "80% Cotton 15% Poly 5% Lycra", or "Cotton 80%, Polyester 20%" */
   WP.mixOf = function (text) {
     const low = String(text || '').toLowerCase(), out = {}, take = (n, word) => { const f = fibresIn(word)[0]; if (f && n > 0 && n <= 100 && out[f] === undefined) out[f] = n; };
-    const before = [...low.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%\s*(?:of\s+|pure\s+|organic\s+|recycled\s+|premium\s+|combed\s+|merino\s+|super\s*)*([a-z]+(?:[\s-][a-z]+)?)/g)];
-    before.forEach(m => take(+m[1], m[2]));
-    if (!Object.keys(out).length) [...low.matchAll(/([a-z]+)\s*[:(-]?\s*(\d{1,3}(?:\.\d+)?)\s*%/g)].forEach(m => take(+m[2], m[1]));
+    /* "85% Brand Viscose, 15% recycled nylon": brand words may stand in between, so the whole piece up to the next number counts */
+    const after = () => [...low.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%\s*([^%,;/&+\n.:()\d]{2,70})/g)].forEach(m => take(+m[1], m[2].split(/\s(?:and|with)\s/)[0])), before = () => [...low.matchAll(/\b([a-z]+)\s*[:(-]?\s*(\d{1,3}(?:\.\d+)?)\s*%/g)].forEach(m => take(+m[2], m[1]));
+    /* "Cotton 60% Polyester 40%" has the name first */
+    const first = /\b([a-z]+)\s*[:(-]?\s*\d{1,3}(?:\.\d+)?\s*%/.exec(low), ends = /%[\s).]*$/.test(low.trim());
+    if (first && ends && fibresIn(first[1]).length) { before(); after(); } else { after(); if (!Object.keys(out).length) before(); }
     return out;
   };
   /* The cloth from the list in clothes.js that hangs and stretches most like it, or null when nothing is said. */
@@ -143,8 +145,8 @@
     const say = mixed.find(t => Object.keys(WP.mixOf(t)).length) || made || [title, link.title, text, f.about].find(t => t && fibresIn(String(t).toLowerCase()).length) || '';
     const cloth = out.kind && WP.clothFrom(say, out.kind, title + ' ' + link.title);
     if (cloth) {
-      out.cloth = cloth; const mix = WP.mixOf(say), parts = Object.keys(mix).sort((a, b) => mix[b] - mix[a]), NAME = { poly: 'polyester', elastane: 'stretch' };
-      out.said.cloth = parts.length ? parts.map(p => mix[p] + '% ' + (NAME[p] || p)).join(', ') : (made || fibresIn(say.toLowerCase())[0] || '').slice(0, 60);
+      out.cloth = cloth; const mix = WP.mixOf(say), parts = Object.keys(mix).sort((a, b) => mix[b] - mix[a]), NAME = f => f === 'elastane' ? 'stretch' : (FIBRE.find(x => x[0] === f)[1].exec(say.toLowerCase()) || [f])[0];   /* the shop's own word: nylon, lyocell */
+      out.said.cloth = parts.length ? parts.map(p => mix[p] + '% ' + NAME(p)).join(', ') : (made || fibresIn(say.toLowerCase())[0] || '').slice(0, 60);
     }
     const colour = [f.colour, find(/^colou?r/i), title, link.title, f.about].map(WP.colourIn).find(Boolean);
     if (colour) { out.color = colour.hex; out.said.color = colour.name; }
