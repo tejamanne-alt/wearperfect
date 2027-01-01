@@ -34,6 +34,8 @@
         });
       },
       all(fn) { each(0, w, 0, h, fn); },
+      /* the folds on a photographed side are in the photo already */
+      calm(half, left) { each(half * w / 2, (half + 1) * w / 2, 0, h, () => 0); for (let r = 0; r < res; r++) for (let i = half * res / 2; i < (half + 1) * res / 2; i++) at[r * res + i] *= left; },
       dent(x, y, wide, deep) { each(x - wide * 1.6, x + wide * 1.6, y - wide * 1.6, y + wide * 1.6, (a, b) => -deep * Math.exp(-((a - x) ** 2 + (b - y) ** 2) / (wide * wide * 0.5))); },
       picture() {
         const c = document.createElement('canvas'); c.width = c.height = res;
@@ -48,11 +50,14 @@
       }
     };
   }
-  /* The colour of the cloth, with helpers that draw in centimetres from the hem up. */
+  /* The colour of the cloth, with helpers that draw in centimetres from the hem up. `colour` is a colour, or cloth
+     taken from a photo (see photo.js): a tile of WP.TILE cm that is laid side by side. */
   function dye(w, h, res, colour, grain, cross) {
     const c = document.createElement('canvas'); c.width = c.height = res;
-    const g = c.getContext('2d'), next = steady(7);
-    g.fillStyle = colour; g.fillRect(0, 0, res, res);
+    const g = c.getContext('2d'), next = steady(7), tile = colour.tile;
+    if (tile) { const a = WP.TILE * res / w, b = WP.TILE * res / h; g.imageSmoothingQuality = 'high'; for (let y = res; y > -1; y -= b) for (let x = 0; x < res; x += a) g.drawImage(tile, x, y - b, a + 0.5, b + 0.5); }
+    else { g.fillStyle = colour; g.fillRect(0, 0, res, res); }
+    if (tile) { grain *= 0.3; cross = null; }   /* a photo shows its own threads */
     const img = g.getImageData(0, 0, res, res), d = img.data;
     for (let r = 0; r < res; r++) for (let i = 0; i < res; i++) {
       const o = (r * res + i) * 4, k = 1 + (next() - 0.5) * grain + (cross ? cross(i, r) : 0);
@@ -69,6 +74,8 @@
         const s = g.createRadialGradient(0, 0, 0, 0, 0, 1); s.addColorStop(0, style + strength + ')'); s.addColorStop(1, style + '0)');
         g.fillStyle = s; g.fillRect(-1, -1, 2, 2); g.restore();
       },
+      /* a whole side from a photo, over what was drawn there */
+      side(img, half) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(img, half * res / 2, 0, res / 2, res); g.restore(); },
       picture: () => c
     };
   }
@@ -326,13 +333,17 @@
   /* The material for one part of a garment. In the fit map the folds stay but the zone's colour shows. */
   WP.fabric = function (THREE, fabric, sharp) {
     const { kind, colour, painted, hard, panel, long } = fabric, cloth = WP.cloth(fabric.cloth), draw = !hard && (DRAW[kind] || DRAW.tee)[panel];
-    return keep(['cloth', kind, cloth.id, panel, painted || hard ? '' : colour, painted, hard, long].join('/'), () => {
+    const photo = (!painted && draw && fabric.photo && WP.PHOTOS && WP.PHOTOS.get(fabric.photo)) || null, sides = photo && panel === 'body' ? [photo.front, photo.back] : [null, null], from = photo ? fabric.photo : '';
+    return keep(['cloth', kind, cloth.id, panel, painted || hard ? '' : colour, painted, hard, long, from].join('/'), () => {
       const look = { vertexColors: true, roughness: hard ? 0.35 : cloth.rough, metalness: 0, side: THREE.DoubleSide };
       if (draw) {
-        const both = [], drawn = () => (both.length ? both : both.push(...draw(colour, cloth, long, panel === 'sleeve' ? 62 : 0)), both);
+        const both = [], drawn = () => {
+          if (!both.length) { both.push(...draw(photo || colour, cloth, long, panel === 'sleeve' ? 62 : 0)); sides.forEach((img, half) => { if (img) { both[0].side(img, half); both[1].calm(half, 0.25); } }); }
+          return both;
+        };
         const picture = (key, i) => keep(key, () => { const t = new THREE.CanvasTexture(drawn()[i].picture()); t.anisotropy = sharp; return t; });
-        if (!painted) look.map = picture(['dye', kind, cloth.id, panel, long, colour].join('/'), 0);
-        look.normalMap = picture(['folds', kind, cloth.id, panel, long].join('/'), 1); look.normalScale = new THREE.Vector2(1, 1);
+        if (!painted) look.map = picture(['dye', kind, cloth.id, panel, long, colour, from].join('/'), 0);
+        look.normalMap = picture(['folds', kind, cloth.id, panel, long, sides.some(Boolean) ? from : ''].join('/'), 1); look.normalScale = new THREE.Vector2(1, 1);
       }
       return new THREE.MeshStandardMaterial(look);
     });

@@ -3,8 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "start": "python3 -m http.server 8080",
-    "test": "node --test tests/logic.test.js tests/clothes.test.js tests/own.test.js",
+    "start": "node tools/serve.js",
+    "test": "node --test tests/logic.test.js tests/clothes.test.js tests/own.test.js tests/shop.test.js tests/product.test.js",
     "test:ui": "python3 tests/ui.py"
   },
   "devDependencies": { "three": "0.128.0" }

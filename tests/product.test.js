@@ -1,0 +1,74 @@
+/* From a shop's words and photos to clothes: node tests/product.test.js
+   The photos are drawn by this file; no picture of a real person is needed. */
+const assert = require('assert'), WP = require('../js/body.js');
+['fit', 'clothes', 'product', 'photo'].forEach(n => require('../js/' + n + '.js'));
+
+/* ---------- The link ---------- */
+const MESSAGE = 'Gant Men Wine Regular Fit Solid Pure Cotton Shirt https://www.myntra.com/mailers/shirts/gant/gant-men-wine-regular-fit-solid-pure-cotton-shirt/45446582/buy?utm_source=social_share&utm_medium=social_share_pdp&utm_campaign=ABC123&shared=true';
+const found = WP.findLink(MESSAGE);
+assert.strictEqual(found.link, 'https://www.myntra.com/mailers/shirts/gant/gant-men-wine-regular-fit-solid-pure-cotton-shirt/45446582/buy', 'what follows people around is taken off'); assert.strictEqual(found.site, 'myntra.com'); assert.strictEqual(WP.siteName(found.site), 'Myntra');
+assert.strictEqual(WP.siteName('shop.next.co.uk'), 'Next'); assert.strictEqual(WP.findLink('www.shop.com/a?size=m').link, 'https://www.shop.com/a?size=m', 'what belongs to the product stays'); assert.strictEqual(WP.findLink('See (https://shop.com/a).').link, 'https://shop.com/a');
+for (const bad of ['', 'a blue shirt', 'https://', 'https://me:pw@shop.com/a', 'https://shop.com:81/a', 'ftp://shop.com/a', 'https://localhost/a']) assert.strictEqual(WP.findLink(bad), null, 'no link: ' + bad);
+
+/* ---------- The words ---------- */
+const told = WP.readProduct({ link: found.link, words: found.words });
+assert.deepStrictEqual([told.kind, told.cloth, told.said.color, told.person, told.brand, told.child, told.cannot], ['shirt', 'cotton', 'wine', 'male', 'Gant', undefined, undefined], 'the link alone says all this');
+const kinds = { 'Dress Shirt': 'shirt', 'Shirt Dress': 'dress', 'Full Sleeve T-Shirt': 'longtee', 'Sleeveless Top': 'vest', 'Hooded Sweatshirt': 'sweater', 'Denim Jacket': 'jacket', 'Denim Shorts': 'shorts', 'Slim Fit Jeans': 'jeans', 'Cotton Kurta with Trousers': 'kurta', 'Track Pants for Men': 'trousers', 'Pleated Skirt': 'skirt', 'Yoga Tights': 'leggings', 'Polo T-Shirt': 'tee', "Levi's 501 Original Jeans": 'jeans' };
+Object.entries(kinds).forEach(([t, k]) => assert.strictEqual(WP.readProduct({ title: t }).kind, k, t));
+assert.strictEqual(WP.readProduct({ title: 'Running Shoes' }).kind, undefined); assert.strictEqual(WP.readProduct({ title: 'Running Shoes' }).cannot, 'shoes'); assert.strictEqual(WP.readProduct({ title: 'Boys Cotton T-Shirt' }).child, true);
+const cloths = [['80% Cotton 20% Polyester', 'shirt', 'cotton'], ['100% Linen', 'shirt', 'linen'], ['98% Cotton, 2% Elastane', 'jeans', 'sdenim'], ['Polyester 92%, Spandex 8%', 'leggings', 'sport'], ['100% Merino Wool', 'sweater', 'knit'], ['Cotton', 'tee', 'jersey'], ['', 'shirt', null], ['Modal Satin', 'dress', 'silk']];
+cloths.forEach(([t, k, c]) => assert.strictEqual(WP.clothFrom(t, k, ''), c, t + ' ' + k));
+assert.strictEqual(WP.readProduct({ title: 'Shirt' }).cloth, undefined, 'what nobody says is left open'); assert.strictEqual(WP.readProduct({ title: 'Shirt' }).color, undefined); assert.strictEqual(WP.colourIn('Available in red, blue and green'), null, 'a list of colours is no answer'); assert.strictEqual(WP.colourIn('Navy Blue').name, 'navy blue');
+assert.strictEqual(WP.readProduct({ title: 'Linen Shirt', details: [['Sleeve', 'Half Sleeve']] }).short, true); assert.strictEqual(WP.readProduct({ title: 'Linen Shirt', details: [['Sleeve', 'Full Sleeve']] }).short, undefined);
+const pasted = WP.readProduct({ text: 'LUMO\nWomen Floral Wrap Dress\n₹1,299\nMaterial & Care\n100% Viscose\nMachine wash\nColour: Pink' }); assert.deepStrictEqual([pasted.kind, pasted.cloth, pasted.said.color, pasted.person], ['dress', 'viscose', 'pink', 'female']);
+assert(pasted.name.length <= 24); for (const junk of [null, {}, { title: 5 }, { details: 'x', lines: null }, { text: '<b>'.repeat(9000) }]) WP.readProduct(junk);
+assert.strictEqual(WP.priceWords({ amount: 1199, coin: 'INR' }), '₹1,199'); assert.strictEqual(WP.priceWords(null), ''); assert.strictEqual(WP.priceWords({ amount: 20, coin: 'XX' }), '20');
+
+/* ---------- The record ---------- */
+const spec = more => WP.cleanSpec(Object.assign({ id: 'own_a', kind: 'shirt', cloth: 'cotton', color: '#112233', sizes: [] }, more));
+assert.strictEqual(spec(), null, 'no sizes, and not said to be unknown'); const free = spec({ unsized: true, short: true, photo: 'ph_1', shop: { link: 'https://a.com/x', brand: ' B ', price: '5', title: 'T', facts: [['Fit', 'Slim'], 'x', ['', 'y'], [1, 2]], evil: 1 } });
+assert.deepStrictEqual(free.shop, { link: 'https://a.com/x', brand: 'B', price: '5', title: 'T', facts: [['Fit', 'Slim']] }); assert.strictEqual(free.photo, 'ph_1'); assert.strictEqual(free.short, true); assert.deepStrictEqual(WP.cleanSpec(JSON.parse(JSON.stringify(free))), free, 'the same after storing it');
+for (const link of ['javascript:alert(1)', 'http://a.com', 'data:text/html,x', 'https://a:b@c.com', 7]) assert.strictEqual(spec({ unsized: true, shop: { link } }).shop, undefined, 'no such link is kept: ' + link);
+for (const photo of ['../x', 'ph_', 'ph_<b>', 5, 'x'.repeat(99)]) assert.strictEqual(spec({ unsized: true, photo }).photo, undefined);
+const g = WP.makeGarment(free), big = WP.template('HUM_M_06').defaults, slim = WP.template('HUM_M_01').defaults, best = m => WP.recommendSize(g, m, 'male', 'regular').best.size;
+assert(g.unsized); WP.sizesOf(g, 'male').forEach(s => { const r = WP.evaluate(g, s, big, 'male', 'regular'); assert.strictEqual(r.worst, 'unknown'); assert.deepStrictEqual([r.zones, r.plain], [[], []], 'nothing is said about the fit'); });
+assert(g.sizes.male[best(big)].chest > g.sizes.male[best(slim)].chest + 10, 'it is drawn larger on a larger body'); assert.strictEqual(g.sizes.male[best(big)].sleeve, 24, 'a short sleeve is drawn short');
+WP.TEMPLATES.forEach(t => WP.KINDS.forEach(k => { const x = WP.makeGarment({ id: 'own_b', kind: k.id, unsized: true, sizes: [], person: t.presentation }); assert(WP.recommendSize(x, t.defaults, t.presentation, 'regular').best, t.code + ' finds a drawing size for ' + k.id); }));
+
+/* ---------- Photos ---------- */
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), SKIN = '#b5805f', HAIR = '#2a211c', WALL = '#e6e6e6';
+/* a person in front of a wall, 300 by 400 points: head, top, trousers; `paint(x, y)` may colour the top itself */
+function person(o) {
+  const w = 300, h = 400, data = new Uint8ClampedArray(w * h * 4), put = (x, y, c) => { const p = (y * w + x) * 4; data.set(c, p); data[p + 3] = 255; }, top = hex(o.top);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = Math.abs(x - 150), body = y >= 90 && y < 290 && dx < 62, sleeve = y >= 95 && y < 190 && dx < 62 + 34 * Math.min(1, (y - 90) / 40) && dx >= 62, arm = y >= 190 && y < 300 && dx > 74 && dx < 92, leg = y >= 285 && dx < 58;
+    let c = hex(o.wall || WALL);
+    if (Math.hypot(dx, y - 50) < 27) c = hex(o.back || y < 34 ? HAIR : SKIN); else if (y > 70 && y < 92 && dx < 15) c = hex(SKIN);
+    if (arm) c = hex(SKIN); if (leg) c = hex('#2e4468'); if (body || sleeve) c = (body && o.paint && o.paint(x, y)) || top.map(v => v * (o.shade ? 0.75 + 0.25 * Math.cos((x - 150) / 62) : 1));
+    put(x, y, c);
+  }
+  return { data, w, h };
+}
+const colourNear = (a, b, by, what) => hex(a).forEach((v, i) => assert(Math.abs(v - hex(b)[i]) <= by, `${what}: ${a} is not ${b}`)), px = (img, x, y) => { const p = (Math.floor(y * img.h) * img.w + Math.floor(x * img.w)) * 4; return [...img.data.slice(p, p + 3)]; };
+for (const [top, hint] of [['#b5322e', null], ['#1f4d8a', '#3f6fb5'], ['#2f7d4f', null], ['#3a3a3e', '#26282c'], ['#f4f1ea', '#f4f4f1']]) {
+  const img = person({ top }), dots = WP.guessDots(img, 'tee', hint), xs = [0, 1, 2, 3].map(i => dots[i][0] * 300), ys = [0, 1, 2, 3].map(i => dots[i][1] * 400);
+  assert(WP.goodDots(dots) && dots.length === 5, 'five dots'); assert(Math.abs(xs[3] - 88) < 16 && Math.abs(xs[2] - 212) < 16, 'the bottom corners of ' + top + ': ' + xs); assert(ys[2] > 270 && ys[2] < 300, 'the hem of ' + top + ': ' + ys[2]); assert(ys[0] > 120 && ys[0] < 185, 'under the arms: ' + ys[0]); assert(Math.abs(dots[4][0] * 300 - 150) < 10 && dots[4][1] * 400 < 115, 'the neck');
+  assert.strictEqual(dots.back, false, 'a face: the front'); assert.strictEqual(WP.guessDots(person({ top, back: true }), 'tee', hint).back, true, 'only hair: the back');
+  const cut = WP.cutPhoto(img, dots, 'tee'); colourNear(cut.colour, top, 14, 'its colour'); for (const [x, y] of [[0.5, 0.5], [0.05, 0.5], [0.95, 0.9], [0.3, 0.2]]) px(cut.side, x, y).forEach((v, i) => assert(Math.abs(v - hex(cut.colour)[i]) < 22, 'no wall, arm or leg on the clothes of ' + top + ' at ' + x + ', ' + y));
+}
+/* a print keeps its place and its side, and stays off the sleeves */
+const print = (x, y) => x > 170 && x < 200 && y > 130 && y < 160 ? [250, 220, 40] : null, shirt = person({ top: '#1f4d8a', paint: print }), side = WP.cutPhoto(shirt, WP.guessDots(shirt, 'tee', null), 'tee');
+const yellow = []; for (let y = 0; y < 50; y++) for (let x = 0; x < 50; x++) { const c = px(side.side, (x + 0.5) / 50, (y + 0.5) / 50); if (c[0] > 180 && c[2] < 120) yellow.push([x / 50, y / 50]); }
+assert(yellow.length > 15, 'the print is there'); assert(yellow.every(p => p[0] > 0.55 && p[0] < 0.95 && p[1] < 0.6), 'on its own side, high up'); for (let i = 0; i < side.tile.data.length; i += 4) assert(!(side.tile.data[i] > 150 && side.tile.data[i + 2] < 110), 'the plain patch has no piece of it');
+/* stripes stay stripes */
+const striped = person({ top: '#f0f0f0', paint: x => x % 12 < 5 ? [40, 60, 130] : [240, 240, 240] }), st = WP.cutPhoto(striped, WP.guessDots(striped, 'shirt', null), 'shirt'); let change = 0, dark = false; for (let x = 0; x < 448; x++) { const d = px(st.side, (x + 0.5) / 448, 0.6)[0] < 140; if (d !== dark) { change++; dark = d; } } assert(change > 12, 'stripes: ' + change);
+/* light from one side is evened out, and the back takes the cloth of the front */
+const lit = person({ top: '#8a5a3c', shade: true }), flat = WP.cutPhoto(lit, WP.guessDots(lit, 'tee', null), 'tee'); assert(Math.abs(px(flat.side, 0.5, 0.6)[0] - px(flat.side, 0.2, 0.6)[0]) < 22, 'shadow at the sides');
+const darker = person({ top: '#7a4c30', back: true }), other = WP.cutPhoto(darker, WP.guessDots(darker, 'tee', null), 'tee', flat); assert.strictEqual(other.colour, flat.colour); px(other.side, 0.5, 0.6).forEach((v, i) => assert(Math.abs(v - px(flat.side, 0.5, 0.6)[i]) < 20, 'both sides look like one garment'));
+/* trousers take only the cloth; odd photos and odd dots never break it */
+const legs = WP.guessDots(shirt, 'jeans', '#2e4468'), jeans = WP.cutPhoto(shirt, legs, 'jeans'); assert(legs.length === 4 && !jeans.side); colourNear(jeans.colour, '#2e4468', 16, 'the cloth of the trousers'); assert(!WP.photoCovers('jeans') && WP.photoCovers('dress'));
+const plainWall = { data: new Uint8ClampedArray(300 * 400 * 4).fill(230), w: 300, h: 400 }, noise = { data: Uint8ClampedArray.from({ length: 300 * 400 * 4 }, (_, i) => i * 7919 % 251), w: 300, h: 400 };
+for (const img of [plainWall, noise, { data: new Uint8ClampedArray(50 * 50 * 4), w: 50, h: 50 }]) for (const k of ['tee', 'dress', 'skirt', 'jeans']) { const d = WP.guessDots(img, k, null); assert(WP.goodDots(d), 'dots for anything: ' + k); WP.cutPhoto(img, d, k); }
+for (const bad of [null, [], [[0, 0]], [[0, 0], [1, 0], [1, 1], ['x', 1]], [[0, 0], [1, 0], [1, 1], [0, 2]]]) assert.strictEqual(WP.goodDots(bad), null); assert(!WP.cutPhoto(shirt, [[0.5, 0.5], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5]], 'tee'), 'dots on one spot');
+WP.cutPhoto(shirt, [[0, 0], [1, 0], [0, 1], [1, 1]], 'tee');   /* crossed dots give something odd, but no error */
+console.log('product: all passed');

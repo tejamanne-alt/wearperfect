@@ -1,0 +1,351 @@
+/* A shop's photo on the clothes. The person puts four dots on the photo; the part between them is straightened into the
+   shape of the flat garment (see fabric.js), hands, hair and background are taken out, the light is evened, and a clean
+   patch of the same cloth is kept for the sleeves, the sides and a back nobody photographed.
+   Everything happens in the browser. The first half works on plain lists of numbers, so it can be tested without one. */
+(function (root) {
+  'use strict';
+  const WP = root.WP = root.WP || (typeof require !== 'undefined' ? require('./body.js') : {});
+  const { clamp, lerp } = WP.util;
+
+  /* Half the way round and the height of each flat garment in cm, as in fabric.js, and where the top dots belong:
+     under the arms, or at the waist of a skirt. What has legs takes only its cloth from the photo. */
+  const FLAT = { tee: [54, 72, 47], longtee: [54, 72, 47], vest: [54, 72, 47], sweater: [54, 70, 45], shirt: [54, 76, 50], kurta: [56, 104, 78], jacket: [56, 74, 48], dress: [52, 98, 72], skirt: [54, 58, 58] };
+  const LEG = 26, PATCH = 12, W = 448, H = 608;   /* one leg across, the clean patch, in cm; the straightened picture, in points */
+  WP.photoCovers = kind => !!FLAT[kind];
+  /* Kinds in one group are marked in the same way, so their dots can stay when one is changed into another. */
+  WP.dotGroup = kind => !FLAT[kind] ? 'legs' : kind === 'skirt' ? 'skirt' : ['dress', 'kurta'].includes(kind) ? 'tall' : 'top';
+  const TILE = WP.TILE = PATCH * 2;   /* the patch and its mirror images repeat after this many cm */
+
+  /* ---------- Colour ---------- */
+  const lin = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }), f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  /* lightness and two directions of colour; equal steps look equally large */
+  function labOf(r, g, b) {
+    const R = lin[clamp(r | 0, 0, 255)], G = lin[clamp(g | 0, 0, 255)], B = lin[clamp(b | 0, 0, 255)], x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505), y = f(0.2126 * R + 0.7152 * G + 0.0722 * B), z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  }
+  const LIGHT = 0.55;   /* folds change how light a cloth is more than they change its colour */
+  const apart = (p, q, k) => Math.hypot((p[0] - q[0]) * (k || LIGHT), p[1] - q[1], p[2] - q[2]);
+  const hexOf = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+  /* The few colours a set of points is made of, the most common first. */
+  function groups(list, n) {
+    if (!list.length) return [];
+    let mid = [list[list.length >> 1]];
+    while (mid.length < n) { let far = null, d = 6; list.forEach(p => { const e = Math.min(...mid.map(m => apart(p, m))); if (e > d) { d = e; far = p; } }); if (!far) break; mid.push(far); }
+    let sums;
+    for (let turn = 0; turn < 7; turn++) {
+      sums = mid.map(() => [0, 0, 0, 0, 0]);
+      list.forEach(p => { let b = 0, d = 1e9; mid.forEach((m, i) => { const e = apart(p, m); if (e < d) { d = e; b = i; } }); const s = sums[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; s[4] += d * d; });
+      mid = mid.map((m, i) => sums[i][3] ? [sums[i][0] / sums[i][3], sums[i][1] / sums[i][3], sums[i][2] / sums[i][3]] : m);
+    }
+    return mid.map((m, i) => ({ at: m, share: sums[i][3] / list.length, near: clamp(2.3 * Math.sqrt(sums[i][4] / Math.max(1, sums[i][3])), 8, 20) })).filter(c => c.share > 0.012).sort((a, b) => b.share - a.share);
+  }
+
+  /* ---------- Smooth fields ---------- */
+  /* Fills the places where `weight` is 0 from what lies around them, softer the further away it is. */
+  function spread(field, weight, w, h, n) {
+    if (w < 3 || h < 3) { const sum = new Float64Array(n); let all = 0; for (let i = 0; i < w * h; i++) { all += weight[i]; for (let k = 0; k < n; k++) sum[k] += field[i * n + k] * weight[i]; } const out = new Float32Array(field.length); for (let i = 0; i < w * h; i++) for (let k = 0; k < n; k++) out[i * n + k] = all ? sum[k] / all : 0; return out; }
+    const w2 = w + 1 >> 1, h2 = h + 1 >> 1, small = new Float32Array(w2 * h2 * n), sw = new Float32Array(w2 * h2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, j = (y >> 1) * w2 + (x >> 1), k = weight[i]; if (k) { sw[j] += k; for (let c = 0; c < n; c++) small[j * n + c] += field[i * n + c] * k; } }
+    for (let j = 0; j < sw.length; j++) if (sw[j]) { for (let c = 0; c < n; c++) small[j * n + c] /= sw[j]; sw[j] = Math.min(1, sw[j]); }
+    const up = spread(small, sw, w2, h2, n), out = new Float32Array(field.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, fx = clamp((x - 0.5) / 2, 0, w2 - 1), fy = clamp((y - 0.5) / 2, 0, h2 - 1), x0 = fx | 0, y0 = fy | 0, x1 = Math.min(w2 - 1, x0 + 1), y1 = Math.min(h2 - 1, y0 + 1), u = fx - x0, v = fy - y0, k = weight[i];
+      for (let c = 0; c < n; c++) { const s = lerp(lerp(up[(y0 * w2 + x0) * n + c], up[(y0 * w2 + x1) * n + c], u), lerp(up[(y1 * w2 + x0) * n + c], up[(y1 * w2 + x1) * n + c], u), v); out[i * n + c] = lerp(s, field[i * n + c], k); }
+    }
+    return out;
+  }
+  function soften(a, w, h, rx, ry) {   /* three box blurs, close to a round one */
+    let p = a, q = new Float32Array(a.length);
+    const pass = (from, to, n, m, step, next, r) => { for (let j = 0; j < m; j++) { const at = i => from[j * next + clamp(i, 0, n - 1) * step]; let s = 0; for (let i = -r; i <= r; i++) s += at(i); for (let i = 0; i < n; i++) { to[j * next + i * step] = s / (2 * r + 1); s += at(i + r + 1) - at(i - r); } } };
+    for (let t = 0; t < 3; t++) { const s = new Float32Array(a.length); pass(p, q, w, h, 1, w, rx); pass(q, s, h, w, w, 1, ry); p = s; }
+    return p;
+  }
+
+  /* ---------- Cutting the cloth out of a photo ----------
+     img: { data, w, h } with four numbers a point. frame: four dots [x, y] as shares of the photo, in the order
+     top left, top right, bottom right, bottom left, as seen in the photo; for a top also a fifth, in the middle of the
+     neck, which says how far the person is turned. `like` is the other side of the same garment, to match its cloth. */
+  WP.cutPhoto = function (img, frame, kind, like) {
+    const px = frame.map(([x, y]) => [x * img.w, y * img.h]), [a, b, c, d] = px, legs = !FLAT[kind], top = Math.hypot(b[0] - a[0], b[1] - a[1]), low = Math.hypot(c[0] - d[0], c[1] - d[1]), tall = (Math.hypot(d[0] - a[0], d[1] - a[1]) + Math.hypot(c[0] - b[0], c[1] - b[1])) / 2;
+    const wide = legs ? LEG : FLAT[kind][0], pit = legs ? clamp(LEG * tall / Math.max(1, (top + low) / 2), 14, 90) : FLAT[kind][1] && FLAT[kind][2], high = legs ? pit : FLAT[kind][1];
+    if (Math.min(top, low, tall) < Math.min(img.w, img.h) * 0.04) return null;   /* the dots are on one spot */
+    const n = W * H, rgb = new Float32Array(n * 3), lab = new Array(n), seen = new Uint8Array(n), up = [0, 1].map(k => ((a[k] + b[k]) - (d[k] + c[k])) / 2 / pit), cmx = wide / W, cmy = high / H;
+    /* A body is round: near its sides the same width of cloth takes less room in the photo. When it is turned, one side
+       is hidden: `clear` says how well each place can be seen. */
+    const deep = 1 / 1.3, half = turn => Math.hypot(Math.cos(turn), deep * Math.sin(turn)); let turn = 0;
+    if (!legs && px[4]) {
+      const lx = (b[0] - a[0]) / top, ly = (b[1] - a[1]) / top, ux = up[0], uy = up[1], dx = px[4][0] - (a[0] + b[0]) / 2, dy = px[4][1] - (a[1] + b[1]) / 2, off = clamp((dx * uy - dy * ux) / ((lx * uy - ly * ux) || 1) / (top / 2), -0.62, 0.62);
+      for (let lo = -1.2, hi = 1.2, i = 0; i < 24; i++) { turn = (lo + hi) / 2; if (deep * Math.sin(turn) / half(turn) < off) lo = turn; else hi = turn; }
+    }
+    const across = new Float32Array(W), clear = new Float32Array(W).fill(1);
+    for (let i = 0; i < W; i++) {
+      const s = (i + 0.5) / W * 2 - 1, th = s * Math.PI / 2, r = 1 / Math.hypot(Math.sin(th), Math.cos(th) / deep), x = Math.sin(th) * r, z = Math.cos(th) * r;
+      if (legs) { across[i] = s; continue; }
+      const nx = x, nz = z / (deep * deep), facing = (nz * Math.cos(turn) - nx * Math.sin(turn)) / Math.hypot(nx, nz);   /* 1 looks straight at the camera */
+      across[i] = facing > 0 ? (x * Math.cos(turn) + z * Math.sin(turn)) / half(turn) : Math.sign(s); clear[i] = clamp((facing - 0.12) / 0.2, 0, 1) * clamp((1 - Math.abs(s)) / 0.06, 0, 1);
+    }
+    for (let j = 0; j < H; j++) {
+      const t = (H - j - 0.5) * cmy / pit, beyond = Math.max(0, t - 1) * pit, k = Math.min(1, t), L = [lerp(d[0], a[0], k) + up[0] * beyond, lerp(d[1], a[1], k) + up[1] * beyond], R = [lerp(c[0], b[0], k) + up[0] * beyond, lerp(c[1], b[1], k) + up[1] * beyond];
+      for (let i = 0; i < W; i++) {
+        const u = (1 + across[i] * 0.97) / 2, x = lerp(L[0], R[0], u) - 0.5, y = lerp(L[1], R[1], u) - 0.5, o = j * W + i;
+        if (x < 0 || y < 0 || x > img.w - 1 || y > img.h - 1) { lab[o] = [0, 0, 0]; continue; }
+        const x0 = Math.min(img.w - 2, x | 0), y0 = Math.min(img.h - 2, y | 0), fx = x - x0, fy = y - y0, p = (y0 * img.w + x0) * 4, q = p + img.w * 4;
+        for (let e = 0; e < 3; e++) rgb[o * 3 + e] = lerp(lerp(img.data[p + e], img.data[p + 4 + e], fx), lerp(img.data[q + e], img.data[q + 4 + e], fx), fy);
+        seen[o] = 1; lab[o] = labOf(rgb[o * 3], rgb[o * 3 + 1], rgb[o * 3 + 2]);
+      }
+    }
+    /* The colours in the middle of the garment are its own. Other colours that reach in from an edge are hands, hair,
+       skin or the wall; inside, they are buttons, pockets and prints, and stay. */
+    const pick = (x0, x1, y0, y1, step) => { const out = []; for (let j = Math.round(y0 * H); j < y1 * H; j += step) for (let i = Math.round(x0 * W); i < x1 * W; i += step) if (seen[j * W + i]) out.push(lab[j * W + i]); return out; };
+    const armRow = 1 - pit / high, own = groups(pick(0.24, 0.76, lerp(armRow, 1, 0.12), lerp(armRow, 1, 0.85), 9), 6), out = new Uint8Array(n), queue = [];
+    if (!own.length) return null;
+    const foreign = o => !seen[o] || own.every(g => apart(lab[o], g.at) > g.near), push = o => { if (!out[o] && foreign(o)) { out[o] = 1; queue.push(o); } };
+    for (let i = 0; i < W; i++) { push(i); push((H - 1) * W + i); }
+    for (let j = 0; j < H; j++) { push(j * W); push(j * W + W - 1); }
+    while (queue.length) { const o = queue.pop(), i = o % W, j = (o / W) | 0; if (i) push(o - 1); if (i < W - 1) push(o + 1); if (j) push(o - W); if (j < H - 1) push(o + W); }
+    let keep = Float32Array.from(out, v => v ? 0 : 1);
+    keep = soften(keep, W, H, 3, 3).map((v, o) => clamp((v - 0.72) / 0.28, 0, 1) * clear[o % W]);   /* a little inside the edge, where colours mix */
+    const left = keep.reduce((s, v) => s + v, 0) / n;
+
+    /* The plain cloth, away from a print in the middle; the light on it is evened by looking only at that cloth. */
+    const sides = groups(pick(0.08, 0.3, lerp(armRow, 1, 0.1), 0.95, 9).concat(pick(0.7, 0.92, lerp(armRow, 1, 0.1), 0.95, 9)).filter(p => own.some(g => apart(p, g.at) <= g.near)), 5), base = (sides[0] || own[0]).at;
+    const light = new Float32Array(n), plain = new Float32Array(n); let much = 0;
+    for (let o = 0; o < n; o++) { light[o] = Math.max(4, 0.3 * rgb[o * 3] + 0.59 * rgb[o * 3 + 1] + 0.11 * rgb[o * 3 + 2]); if (keep[o] > 0.9 && apart(lab[o], base, 0.25) < 9) { plain[o] = 1; much++; } }
+    if (much > n * left * 0.3) {
+      const wash = spread(rgb, plain, W, H, 3), one = new Float32Array(n);
+      for (let e = 0; e < 3; e++) {
+        let mean = 0; for (let o = 0; o < n; o++) { one[o] = wash[o * 3 + e]; if (plain[o]) mean += rgb[o * 3 + e] / much; }
+        const even = soften(one, W, H, Math.round(2 / cmx), Math.round(2 / cmy));
+        for (let o = 0; o < n; o++) rgb[o * 3 + e] *= clamp((mean / Math.max(3, even[o])) ** 0.85, 0.6, 1.6);
+      }
+    }
+
+    /* The patch: where the mix of colours is most like the sides, nothing is missing and the light is even. */
+    const sortOf = o => { let b = 0, e = 1e9; sides.forEach((g, i) => { const v = apart(lab[o], g.at); if (v < e) { e = v; b = i; } }); return e < Math.max(11, sides[b] ? sides[b].near : 0) ? b : sides.length; }, pw = Math.round(PATCH / cmx), ph = Math.round(PATCH / cmy);
+    let best = null;
+    for (let y = Math.round(armRow * H); y + ph < H - 2 / cmy; y += Math.max(6, ph >> 2)) for (let x = Math.round(W * 0.06); x + pw < W * 0.94; x += Math.max(4, pw >> 3)) {
+      if (!legs && x < W * 0.53 && x + pw > W * 0.47) continue;   /* buttons and zips are in the middle */
+      const mix = new Float32Array(sides.length + 1), quarter = [0, 0, 0, 0]; let holes = 0, cnt = 0, mean = 0, rough = 0, was = 0;
+      for (let j = 0; j < ph; j += 4) for (let i = 0; i < pw; i += 4) { const o = (y + j) * W + x + i, l = 0.3 * rgb[o * 3] + 0.59 * rgb[o * 3 + 1] + 0.11 * rgb[o * 3 + 2]; cnt++; holes += 1 - keep[o]; mix[sortOf(o)]++; mean += l; if (i) rough += Math.abs(l - was); was = l; quarter[(i * 2 > pw ? 1 : 0) + (j * 2 > ph ? 2 : 0)] += l; }
+      const q = quarter.map(v => v / cnt * 4), uneven = (Math.max(...q) - Math.min(...q)) / Math.max(20, mean / cnt), odd = mix.reduce((s, v, i) => s + Math.abs(v / cnt - (sides[i] ? sides[i].share : 0)), 0);
+      const score = holes / cnt * 6 + odd + mix[sides.length] / cnt * 8 + (mix[sides.length] ? 0.12 : 0) + uneven * 2 + rough / Math.max(20 * cnt, mean) * 4;
+      if (!best || score < best.score) best = { x, y, score };
+    }
+    if (!best) return null;
+    const S = 128, patch = new Float32Array(S * S * 3), grey = new Float32Array(S * S), at = (x, y, e) => { const x0 = clamp(x | 0, 0, W - 2), y0 = clamp(y | 0, 0, H - 2), fx = clamp(x - x0, 0, 1), fy = clamp(y - y0, 0, 1), o = (y0 * W + x0) * 3 + e; return lerp(lerp(rgb[o], rgb[o + 3], fx), lerp(rgb[o + W * 3], rgb[o + W * 3 + 3], fx), fy); };
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const o = j * S + i; for (let e = 0; e < 3; e++) patch[o * 3 + e] = at(best.x + (i + 0.5) / S * pw, best.y + (j + 0.5) / S * ph, e); }
+    /* Folds are wide and soft, a pattern is not: what changes slowly is taken out. In cloth of one colour the rest is mostly folds too. */
+    const one = sides.filter(g => g.share > 0.08 && apart(g.at, base, 0.3) > 7).length === 0, r = one ? 7 : 15, colour = [0, 0, 0];
+    for (let e = 0; e < 3; e++) {
+      for (let o = 0; o < S * S; o++) { grey[o] = patch[o * 3 + e]; colour[e] += grey[o] / (S * S); }
+      const slow = soften(grey, S, S, r, r);
+      for (let o = 0; o < S * S; o++) { const v = grey[o] * clamp(colour[e] / Math.max(3, slow[o]), 0.6, 1.7); patch[o * 3 + e] = one ? lerp(colour[e], v, 0.5) : v; }
+    }
+    const T = S * 2, tile = new Uint8ClampedArray(T * T * 4);
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) { const o = ((j < S ? j : T - 1 - j) * S + (i < S ? i : T - 1 - i)) * 3, p = (j * T + i) * 4; for (let e = 0; e < 3; e++) tile[p + e] = patch[o + e]; tile[p + 3] = 255; }
+    const cut = { tile: { data: tile, w: T, h: T }, colour: hexOf(colour), mean: colour.slice(), left };
+    if (legs) return cut;
+    if (like) {   /* two photos of one shirt are seldom equally light */
+      for (let e = 0; e < 3; e++) { const g = clamp(like.mean[e] / Math.max(6, colour[e]), 0.75, 1.33); for (let o = e; o < n * 3; o += 3) rgb[o] *= g; colour[e] = like.mean[e]; }
+      tile.set(like.tile.data); Object.assign(cut, { mean: like.mean, colour: like.colour });
+    }
+
+    /* The whole side: the photo where it shows cloth, and the patch with the light around it where it does not. */
+    const wash = new Float32Array(n * 3); for (let o = 0; o < n * 3; o++) wash[o] = rgb[o];
+    const soft = spread(wash, keep.map((v, o) => v > 0.95 && (much <= n * left * 0.3 || plain[o]) ? 1 : 0), W, H, 3), side = new Uint8ClampedArray(n * 4);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const o = j * W + i, fade = 1 - clear[i], cm = (i + 0.5) * cmx, rise = (H - j - 0.5) * cmy, tx = ((cm % TILE) / TILE * T) | 0, ty = T - 1 - (((rise % TILE) / TILE * T) | 0), p = (ty * T + tx) * 4, k = keep[o];
+      for (let e = 0; e < 3; e++) { const near = lerp(soft[o * 3 + e], colour[e], Math.max(fade, 0.35)), fill = tile[p + e] * near / Math.max(6, colour[e]); side[o * 4 + e] = lerp(fill, rgb[o * 3 + e], k); }
+      side[o * 4 + 3] = 255;
+    }
+    cut.side = { data: side, w: W, h: H };
+    return cut;
+  };
+
+  /* ---------- A first guess for the dots ---------- */
+  const REST = { top: [[0.3, 0.38], [0.7, 0.38], [0.7, 0.8], [0.3, 0.8], [0.5, 0.2]], legs: [[0.3, 0.3], [0.48, 0.3], [0.46, 0.6], [0.3, 0.6]], skirt: [[0.34, 0.2], [0.66, 0.2], [0.76, 0.8], [0.24, 0.8]] };
+  /* Looks for the largest piece of one colour in front of a plain wall. `hint` is the colour the shop names, if any.
+     The person can always move the dots, so a rough answer is good enough. */
+  WP.guessDots = function (img, kind, hint) {
+    const legs = !FLAT[kind], skirt = kind === 'skirt', rest = (legs ? REST.legs : skirt ? REST.skirt : REST.top).map(p => p.slice()), k = Math.max(1, Math.max(img.w, img.h) / 200), w = Math.floor(img.w / k), h = Math.floor(img.h / k), n = w * h, lab = [], r = Math.max(1, k >> 1);
+    if (w < 20 || h < 20) return rest;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {   /* the mean of a few points, so that noise and thin stripes do not count */
+      const sum = [0, 0, 0]; let c = 0;
+      for (let v = 0; v < r; v++) for (let u = 0; u < r; u++) { const o = (Math.min(img.h - 1, Math.floor(y * k) + v * 2) * img.w + Math.min(img.w - 1, Math.floor(x * k) + u * 2)) * 4; for (let e = 0; e < 3; e++) sum[e] += img.data[o + e]; c++; }
+      lab.push(labOf(...sum.map(v => v / c)));
+    }
+    /* The wall: whatever goes on from the edges of the photo without a step. A white shirt on a white wall still has an outline. */
+    const mid = list => list.sort((a, b) => a - b)[list.length >> 1], edge = []; for (let y = 0; y < h * 0.85; y += 2) edge.push(lab[y * w + 1], lab[y * w + w - 2]); for (let x = 0; x < w; x += 2) edge.push(lab[w + x]);
+    const wall = groups(edge, 4).filter(g => g.share > 0.15), plain = wall.length === 1 && wall[0].share > 0.8, far = plain ? clamp(mid(edge.map(p => apart(p, wall[0].at, 0.9))) * 4, 3.2, 12) : 16, back = new Uint8Array(n), queue = [];
+    const go = (o, from) => { if (!back[o] && wall.some(g => apart(lab[o], g.at, 0.9) < (from < 0 ? Math.min(6, far) : far)) && (from < 0 || apart(lab[o], lab[from], 1) < 1.7)) { back[o] = 1; queue.push(o); } };
+    const around = (o, fn) => { const x = o % w; if (x) fn(o - 1); if (x < w - 1) fn(o + 1); if (o >= w) fn(o - w); if (o < n - w) fn(o + w); };
+    for (let y = 0; y < h; y++) { go(y * w, -1); go(y * w + w - 1, -1); } for (let x = 0; x < w; x++) go(x, -1);
+    while (queue.length) { const o = queue.pop(); around(o, q => go(q, o)); }
+    const body = []; for (let o = 0; o < n; o++) if (!back[o]) body.push(o);
+    if (body.length < n * 0.04) return rest;
+    const want = hint && labOf(...[1, 3, 5].map(i => parseInt(hint.slice(i, i + 2), 16))), skin = c => c[0] > 17 && c[0] < 88 && c[1] > (c[0] < 32 ? 8 : 7) && c[1] < 28 && c[2] > 8 && c[2] < 32;
+    /* Light and shadow on one cloth count as one colour, and pieces side by side as one garment: a row of buttons may part them. */
+    const found = groups(body.filter((_, i) => i % 3 === 0).map(o => lab[o]), 8), sets = found.map(g => found.filter(q => apart(g.at, q.at, 0.22) < 8));
+    /* where to expect it: in a photo from head to toe a shirt is high up */
+    const bx = body.map(o => o % w), by = body.map(o => o / w | 0).sort((a, b) => a - b), from = by[by.length * 0.01 | 0], to = by[by.length * 0.99 | 0], lean = mid(bx.slice().map(x => Math.abs(x - w / 2))) * 4, whole = (to - from) > 2.4 * Math.max(lean, w * 0.2) && to - from > h * 0.6, hope = whole ? (from + (to - from) * (legs || skirt ? 0.68 : 0.33)) / h : legs || skirt ? 0.62 : 0.48;
+    let best = null;
+    sets.forEach((set, i) => {
+      const mark = new Uint8Array(n), is = o => !back[o] && !mark[o] && set.some(g => apart(lab[o], g.at, 0.4) < Math.max(10, g.near * 0.8)), list = [];
+      body.forEach(start => {
+        if (!is(start)) return;
+        const cells = [start]; mark[start] = 1;
+        for (let c = 0; c < cells.length; c++) around(cells[c], q => { if (is(q)) { mark[q] = 1; cells.push(q); } });
+        if (cells.length < n * 0.004) return;
+        const xs = cells.map(o => o % w), ys = cells.map(o => o / w | 0); let x0 = w, x1 = 0, y0 = h, y1 = 0; cells.forEach((_, c) => { x0 = Math.min(x0, xs[c]); x1 = Math.max(x1, xs[c]); y0 = Math.min(y0, ys[c]); y1 = Math.max(y1, ys[c]); });
+        list.push({ cells, x0, x1, y0, y1 });
+      });
+      list.sort((a, b) => b.cells.length - a.cells.length);
+      list.slice(0, 4).forEach(big => {
+        if (big.cells.length < n * 0.008) return;
+        /* wide stripes come as many pieces, each next to the one before */
+        const near = list.filter(p => p !== big && p.cells.length > big.cells.length * 0.12 && Math.min(p.y1, big.y1) - Math.max(p.y0, big.y0) > (p.y1 - p.y0) * 0.7); let cells = big.cells, x0 = big.x0, x1 = big.x1, step = 0;
+        for (let more = true; more;) { more = false; near.forEach((p, i) => { if (p && p.x0 < x1 + w * 0.05 && p.x1 > x0 - w * 0.05) { step = Math.max(step, p.x0 - x1, x0 - p.x1); cells = cells.concat(p.cells); x0 = Math.min(x0, p.x0); x1 = Math.max(x1, p.x1); near[i] = null; more = true; } }); }
+        const mx = cells.reduce((s, o) => s + o % w, 0) / cells.length / w, my = cells.reduce((s, o) => s + (o / w | 0), 0) / cells.length / h;
+        const score = Math.sqrt(cells.length / n) * (1 - Math.abs(mx - 0.5)) * Math.exp(-(((my - hope) / (whole ? 0.17 : 0.3)) ** 2)) * (want ? Math.exp(-apart(found[i].at, want, 0.4) / 16) : skin(found[i].at) ? 0.5 : 1);
+        if (!best || score > best.score) best = { score, cells, step };
+      });
+    });
+    if (!best) return rest;
+    /* How well this photo would do: all of the clothes in it, large, before a plain wall. */
+    const cut = best.cells.filter(o => o % w === 0 || o % w === w - 1).length / h + best.cells.filter(o => o >= n - w).length / w, good = Math.sqrt(Math.min(0.35, best.cells.length / n)) * (plain ? 1 : 0.4) * (cut > 0.12 ? 0.35 : 1);
+    const on = new Uint8Array(n).fill(1), hit = new Uint8Array(n); best.cells.forEach(o => { hit[o] = 1; });   /* a print inside belongs to it */
+    const air = o => { if (!hit[o] && on[o]) { on[o] = 0; queue.push(o); } };
+    for (let y = 0; y < h; y++) { air(y * w); air(y * w + w - 1); } for (let x = 0; x < w; x++) { air(x); air(n - 1 - x); }
+    while (queue.length) around(queue.pop(), air);
+    const cx = mid(best.cells.map(o => o % w)), gap = Math.max(2, Math.round(w * 0.035), best.step + 1);
+    /* how far the piece goes to both sides of a column in one row; a thin gap such as a row of buttons is stepped over */
+    const run = (y, at) => { let a = -1, b = -1; for (let x = at, miss = 0; x >= 0 && miss <= gap; x--) if (on[y * w + x]) { a = x; miss = 0; } else miss++; for (let x = at, miss = 0; x < w && miss <= gap; x++) if (on[y * w + x]) { b = x + 1; miss = 0; } else miss++; return a < 0 && b < 0 ? null : [a < 0 ? at : a, b < 0 ? at : b]; };
+    const rows = []; for (let y = 0; y < h; y++) { const e = run(y, cx); if (e && e[1] - e[0] > w * 0.06) rows.push([y, e[0], e[1]]); }
+    if (rows.length < h * 0.1) return rest;
+    const size = mid(rows.map(e => e[2] - e[1])), full = rows.filter(e => e[2] - e[1] > size * 0.42), y0 = full[0][0], y1 = full[full.length - 1][0] + 1, tall = y1 - y0, part = (from, to) => { const list = full.filter(e => e[0] >= lerp(y0, y1, from) && e[0] <= lerp(y0, y1, to)); return list.length ? [mid(list.map(e => e[1])), mid(list.map(e => e[2]))] : null; };
+    const done = d => d.map(([x, y]) => [clamp(x / w, 0.01, 0.99), clamp(y / h, 0.01, 0.99)]);
+    if (legs) {   /* a box on one leg, clear of its edges */
+      const e = part(0.24, 0.5); if (!e) return rest;
+      const half = (e[1] - e[0]) / 2, l = e[0] + half * 0.16, q = e[0] + half * 0.84; return Object.assign(done([[l, lerp(y0, y1, 0.24)], [q, lerp(y0, y1, 0.24)], [q, lerp(y0, y1, 0.5)], [l, lerp(y0, y1, 0.5)]]), { like: good });
+    }
+    const low = part(0.72, 0.95) || part(0.4, 1); if (!low) return rest;
+    if (skirt) { const top = part(0, 0.08) || low; return Object.assign(done([[top[0], y0], [top[1], y0], [low[1], y1], [low[0], y1]]), { like: good }); }
+    /* Sleeves beside the body make it look wider. The shoulders say how wide it can really be. */
+    const high = part(0.1, 0.18) || low, wide = Math.min(low[1] - low[0], (high[1] - high[0]) * (kind === 'dress' || kind === 'kurta' ? 1.3 : 1.1), tall * (kind === 'dress' || kind === 'kurta' ? 0.7 : 0.95)), cLow = (low[0] + low[1]) / 2, cTop = (cLow + (high[0] + high[1]) / 2) / 2, pit = y0 + tall * (1 - FLAT[kind][2] / (FLAT[kind][1] + 2));
+    /* The neck: where the person is narrowest, just above the clothes. Without a head in the photo, the top of the clothes. */
+    let thin = null;
+    for (let y = Math.round(y0 + tall * 0.03); y > Math.max(1, y0 - tall * 0.2); y--) { let a = -1, b = -1; for (let x = Math.round(cTop - wide * 0.45); x < cTop + wide * 0.45; x++) if (x > 0 && x < w && !back[y * w + x]) { if (a < 0) a = x; b = x + 1; } if (b - a > wide * 0.12 && (!thin || b - a < thin[1] - thin[0])) thin = [a, b]; }
+    const neck = thin && thin[1] - thin[0] < wide * 0.6 ? thin : part(0, 0.05) || high, middle = clamp((neck[0] + neck[1]) / 2, cTop - wide * 0.3, cTop + wide * 0.3);
+    /* A face or only hair above the clothes tells the front from the back. */
+    let head = 0, face = 0;
+    for (let y = Math.max(0, Math.round(y0 - tall * 0.34)); y < y0; y++) for (let x = Math.max(0, Math.round(middle - wide * 0.3)); x < Math.min(w, middle + wide * 0.3); x++) if (!back[y * w + x] && !hit[y * w + x]) { head++; if (skin(lab[y * w + x])) face++; }
+    const dots = done([[cTop - wide / 2, pit], [cTop + wide / 2, pit], [cLow + wide / 2, y1], [cLow - wide / 2, y1], [middle, y0 + tall * 0.04]]);
+    const turned = Math.abs(middle - cTop) / wide;
+    return Object.assign(dots, { like: good * (1 - turned), back: head > wide * tall * 0.03 && face < head * 0.53 });
+  };
+  WP.goodDots = d => Array.isArray(d) && (d.length === 4 || d.length === 5) && d.every(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number' && v >= 0 && v <= 1)) ? d.map(p => p.map(v => Math.round(v * 1e4) / 1e4)) : null;
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = WP;
+  if (typeof document === 'undefined') return;
+
+  /* ---------- Pictures in the browser ---------- */
+  const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const paint = p => { const c = canvas(p.w, p.h); c.getContext('2d').putImageData(new ImageData(p.data, p.w, p.h), 0, 0); return c; };
+  const LARGEST = 1200;
+  /* Any picture the browser can open, upright and not too large. */
+  WP.openPhoto = blob => new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob), img = new Image(), bad = () => { URL.revokeObjectURL(url); reject(new Error('picture')); };
+    img.onerror = bad;
+    img.onload = () => {
+      const k = Math.min(1, LARGEST / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      if (w < 40 || h < 40) return bad();
+      const c = canvas(w, h); c.getContext('2d').drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url); resolve(c);
+    };
+    img.src = url;
+  });
+  WP.pointsOf = c => ({ data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height });
+  /* front, back: { photo: canvas, dots }. Without a back, the back is plain cloth; a tile comes from the front if there is one. */
+  WP.makePhoto = function (kind, sides) {
+    const out = { front: null, back: null, tile: null, colour: null }; let first = null;
+    ['front', 'back'].forEach(s => {
+      if (!sides[s]) return;
+      const cut = WP.cutPhoto(WP.pointsOf(sides[s].photo), sides[s].dots, kind, first);
+      if (!cut) return;
+      if (cut.side) out[s] = paint(cut.side);
+      if (!first) { first = cut; out.tile = paint(cut.tile); out.colour = cut.colour; }
+    });
+    return out.tile ? out : null;
+  };
+
+  const DOTS = { top: ['Left armpit', 'Right armpit', 'Right corner at the bottom', 'Left corner at the bottom', 'Middle of the neck'], skirt: ['Left side of the waist', 'Right side of the waist', 'Right corner at the bottom', 'Left corner at the bottom'], legs: ['Top left corner', 'Top right corner', 'Bottom right corner', 'Bottom left corner'] };
+  /* A photo with its dots, to drag with a finger, a mouse or the arrow keys. `done(dots)` is called when one was moved.
+     A finger hides the place it points at, so that place is shown larger in a corner of the photo. */
+  WP.dotBox = function (photo, dots, kind, done) {
+    const el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; }, svg = (tag, cls) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); e.setAttribute('class', cls); return e; };
+    const box = el('div', 'dots'), lines = svg('svg', 'lines'), under = svg('path', 'under'), over = svg('path', 'over'), glass = el('canvas', 'glass'), now = dots.map(p => p.slice()), names = DOTS[WP.dotGroup(kind)] || DOTS.top, SIZE = 192;
+    const view = el('canvas', 'photo'); view.width = photo.width; view.height = photo.height; view.getContext('2d').drawImage(photo, 0, 0);
+    lines.setAttribute('viewBox', '0 0 100 100'); lines.setAttribute('preserveAspectRatio', 'none'); lines.setAttribute('aria-hidden', 'true'); lines.append(under, over);
+    glass.width = glass.height = SIZE; glass.hidden = true; glass.setAttribute('aria-hidden', 'true'); box.append(view, lines);
+    const grips = now.map((p, i) => { const b = el('button', i === 4 ? 'grip neck' : 'grip'); b.type = 'button'; b.setAttribute('aria-label', names[i] + '. Drag it, or use the arrow keys.'); b.title = names[i]; box.append(b); return b; });
+    box.append(glass);
+    const show = () => { const d = 'M' + now.slice(0, 4).map(p => (p[0] * 100).toFixed(2) + ' ' + (p[1] * 100).toFixed(2)).join('L') + 'Z'; under.setAttribute('d', d); over.setAttribute('d', d); grips.forEach((b, i) => { b.style.left = now[i][0] * 100 + '%'; b.style.top = now[i][1] * 100 + '%'; }); };
+    const look = i => {
+      const g = glass.getContext('2d'), across = photo.width * 0.2, k = SIZE / across, x = now[i][0] * photo.width, y = now[i][1] * photo.height;
+      g.fillStyle = '#8d939b'; g.fillRect(0, 0, SIZE, SIZE); g.drawImage(photo, (across / 2 - x) * k, (across / 2 - y) * k, photo.width * k, photo.height * k);
+      for (const [c, w] of [['#fff', 5], ['#e11d48', 2]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(SIZE / 2, SIZE / 2, 11, 0, 7); g.stroke(); }
+      glass.classList.toggle('right', now[i][0] < 0.5); glass.hidden = false;
+    };
+    const move = (i, x, y) => { now[i] = [clamp(x, 0, 1), clamp(y, 0, 1)]; show(); look(i); };
+    grips.forEach((b, i) => {
+      let from = null;
+      b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); b.focus({ preventScroll: true }); b.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, at: now[i].slice(), moved: false }; look(i); });
+      b.addEventListener('pointermove', e => { if (!from) return; const r = view.getBoundingClientRect(); from.moved = true; move(i, from.at[0] + (e.clientX - from.x) / r.width, from.at[1] + (e.clientY - from.y) / r.height); });
+      const end = () => { if (!from) return; const moved = from.moved; from = null; glass.hidden = true; if (moved) done(WP.goodDots(now)); };
+      b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+      b.addEventListener('keydown', e => { const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!step) return; e.preventDefault(); const k = e.shiftKey ? 0.03 : 0.006; move(i, now[i][0] + step[0] * k, now[i][1] + step[1] * k); });
+      b.addEventListener('keyup', e => { if (/^Arrow/.test(e.key)) done(WP.goodDots(now)); });
+      b.addEventListener('blur', () => { glass.hidden = true; });
+    });
+    show();
+    return box;
+  };
+
+  /* ---------- Keeping them ----------
+     Photos are too large for the place where sizes are kept, so they have their own on this device. If the browser
+     has none to give, they last until the page is closed. They never leave the device. */
+  WP.PHOTOS = new Map();
+  const STORE = 'photos', ask = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  let base = null;
+  const open = () => base || (base = new Promise((ok, no) => { const r = indexedDB.open('wearperfect', 1); r.onupgradeneeded = () => r.result.createObjectStore(STORE); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => no(r.error || new Error('blocked')); }));
+  const store = way => open().then(d => d.transaction(STORE, way).objectStore(STORE));
+  const pack = c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(ok), 'image/jpeg', 0.86)), unpack = a => WP.openPhoto(new Blob([a], { type: 'image/jpeg' }));
+  WP.keepPhoto = async function (id, made, sides) {
+    WP.PHOTOS.set(id, made);
+    try {
+      const row = { colour: made.colour, tile: await pack(made.tile) };
+      for (const s of ['front', 'back']) { if (made[s]) row[s] = await pack(made[s]); if (sides[s]) row[s + 'Photo'] = { dots: sides[s].dots, photo: await pack(sides[s].photo) }; }
+      await ask((await store('readwrite')).put(row, id));
+      return true;
+    } catch (e) { return false; }
+  };
+  /* Brings back the finished pictures of these garments; says how many it found. */
+  WP.fetchPhotos = async function (ids) {
+    let n = 0;
+    for (const id of ids) if (!WP.PHOTOS.has(id)) try {
+      const row = await ask((await store('readonly')).get(id));
+      if (!row) continue;
+      WP.PHOTOS.set(id, { colour: row.colour, tile: await unpack(row.tile), front: row.front ? await unpack(row.front) : null, back: row.back ? await unpack(row.back) : null }); n++;
+    } catch (e) { /* then the garment is shown in its plain colour */ }
+    return n;
+  };
+  /* The photos as they were, with their dots, to change them. */
+  WP.photoSides = async function (id) {
+    const out = {};
+    try { const row = await ask((await store('readonly')).get(id)); for (const s of ['front', 'back']) if (row && row[s + 'Photo']) out[s] = { dots: row[s + 'Photo'].dots, photo: await unpack(row[s + 'Photo'].photo) }; } catch (e) { /* none */ }
+    return out;
+  };
+  /* Throws away the photos that no garment and no saved look uses any more. */
+  WP.tidyPhotos = async function (used) {
+    try { const s = await store('readwrite'); (await ask(s.getAllKeys())).forEach(k => { if (!used.has(k)) s.delete(k); }); } catch (e) { /* nothing kept */ }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

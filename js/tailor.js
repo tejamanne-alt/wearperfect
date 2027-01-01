@@ -482,16 +482,18 @@
       const far = farFrom(rim), lowRim = Math.min(...rim.map(q => q[1])) - cut.band - 1, band = m => { const [main, strip] = split(m, (x, yy, z) => yy < lowRim ? 9 : far(x, yy, z) - cut.band, true); trim(strip, 0.16, 0.95, 'neckband'); return main; };
       front = band(front); rear = band(rear);
     }
-    if (cut.placket) {
+    /* a photo of the front shows its own buttons or zip */
+    const shown = !opts.paint && g.photo && WP.PHOTOS && !!(WP.PHOTOS.get(g.photo) || {}).front;
+    if (cut.placket && (!shown || gaping)) {
       const ends = cut.partway ? topY - cut.partway : -1e9;   /* some open only down to the chest */
       const [main, strip] = splitHalves(front, () => (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return Math.max(Math.abs(x) - cut.placket, ends - yy); const q = fromFront(x, yy, z); return Math.max((Math.abs(q.a) - half) * q.r - cut.placket, ends - yy); });
       front = main;
       add(place(lifted(strip, 0.18), true), 'placket', { panel: 'body' }); add(edge(strip, 0.2), 'placket_edge'); add(seam(strip, 0.16, 0.7), 'placket_seam');
       /* a coat of wool or cotton has a few large buttons, any other jacket a zip */
       const zip = cut.coat && !['wool', 'cotton', 'linen', 'knit', 'denim', 'sdenim'].includes(stuff.id), few = cut.partway || cut.coat ? 4 : 6, bottom = cut.partway ? ends + 2.5 : hemY + Math.min(cut.coat ? 14 : 9, (vee - hemY) * 0.3);
-      if (zip) add(shaded(lifted(split(strip, (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return 0.42 - Math.abs(x); const q = fromFront(x, yy, z); return 0.5 - (Math.abs(q.a) - half) * q.r; }), 0.16), 1), 'zip', { plain: true, colour: '#83888f' });
+      if (zip && !shown) add(shaded(lifted(split(strip, (x, yy, z) => { const half = open(yy) / 2; if (half < 0.01) return 0.42 - Math.abs(x); const q = fromFront(x, yy, z); return 0.5 - (Math.abs(q.a) - half) * q.r; }), 0.16), 1), 'zip', { plain: true, colour: '#83888f' });
       const spots = [], step = (vee - 1 - bottom) / (few - 1);
-      for (let i = 0; i < (zip ? 0 : few); i++) {
+      for (let i = 0; i < (zip || shown ? 0 : few); i++) {
         const yy = vee - 1 - step * i, half = open(yy) / 2, x = half > 0.02 ? -Math.sin(half) * at(yy).rad(Math.PI / 2) - 0.9 : 0;
         const spot = nearest(strip, (a, b, c) => Math.hypot(a - x, b - yy) + (c < at(yy).cz ? 99 : 0));
         if (spot) spots.push(button(spot, cut.coat ? 1.05 : 0.58));
@@ -780,7 +782,7 @@
         }
         part.arm = new Uint8Array(n);
         for (let i = 0; i < n; i++) part.arm[i] = m.v[i * N + ARM] > 0.5 ? m.v[i * N] < 0 ? 2 : 1 : 0;
-        part.fabric = { kind: g.kind, cloth: g.cloth, colour: g.color, long: !!(g.sleeve && opts.chart.sleeve > 30), panel: panel || 'plain', painted: !!opts.paint, hard: !!colour };
+        part.fabric = { kind: g.kind, cloth: g.cloth, photo: g.photo || null, colour: g.color, long: !!(g.sleeve && opts.chart.sleeve > 30), panel: panel || 'plain', painted: !!opts.paint, hard: !!colour };
         out.push(part);
       });
     });

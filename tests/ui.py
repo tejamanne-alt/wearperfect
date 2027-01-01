@@ -1,6 +1,6 @@
 """Browser walk-through of every screen: python3 tests/ui.py (needs Playwright, Chrome and three@0.128.0, e.g. npm i three@0.128.0).
 The parts do not depend on each other. Name some to run only those, for example: python3 tests/ui.py web 390"""
-import asyncio, json, pathlib, re, sys
+import asyncio, json, pathlib, re, struct, sys, zlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from shots import async_playwright, open_page, ARGS, CHROME, OUT
 fails = []
@@ -622,7 +622,160 @@ async def charts(b):
     check('no errors with size charts', not errors, str(errors[:3]))
     await pg.close()
 
-PARTS = {'walk': walk, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
+def drawn(top='#1f4d8a', dot=None, back=False, kind='png'):
+    """A photo made by this file: someone in front of a wall, with a square printed on the clothes."""
+    w, h = 300, 400; rgb = lambda c: bytes(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    WALL, SKIN, HAIR, LEG, TOP = map(rgb, ('#e6e6e6', '#b5805f', '#2a211c', '#2e4468', top)); DOT = rgb(dot) if dot else None; rows = []
+    for y in range(h):
+        row = bytearray(b'\0')
+        for x in range(w):
+            dx = abs(x - 150); body = 90 <= y < 290 and dx < 62; sleeve = 95 <= y < 190 and 62 <= dx < 62 + 34 * min(1, (y - 90) / 40)
+            if body or sleeve: c = DOT if DOT and 165 < x < 200 and 130 < y < 165 else TOP
+            elif y >= 285 and dx < 58: c = LEG
+            elif 190 <= y < 300 and 74 < dx < 92: c = SKIN
+            elif (dx * dx + (y - 50) ** 2) < 729: c = HAIR if back or y < 34 else SKIN
+            elif 70 < y < 92 and dx < 15: c = SKIN
+            else: c = WALL
+            row += c
+        rows.append(bytes(row))
+    part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(b''.join(rows))) + part(b'IEND', b'')
+
+async def shop(b):
+    """Clothes from a product link. The shop, its answers and its photos are made up."""
+    errors = []; asked = []
+    front, back = drawn(dot='#f0d22c'), drawn(dot='#3fc05a', back=True)
+    CDN = 'https://cdn.lumo-shop.com/'; CHART = 'Size\tChest (in)\tLength (in)\nS\t40\t27\nM\t42\t28\nL\t44\t29'
+    full = {'link': 'https://www.lumo-shop.com/p/river-tee', 'site': 'lumo-shop.com', 'title': 'River <img src=x onerror="window.bad=1"> Tee', 'brand': 'Lumo', 'shop': 'Lumo', 'price': {'amount': 1299, 'coin': 'INR'}, 'colour': 'Blue', 'material': '100% Cotton', 'category': 'T-Shirts', 'person': 'male',
+            'sizes': ['L', 'S', 'M'], 'about': '', 'details': [['Fit', 'Regular'], ['Wash', '<b>Cold</b>']], 'lines': [], 'photos': [{'url': CDN + 'front.png', 'alt': 'Front'}, {'url': CDN + 'back.png', 'alt': 'Back'}, {'url': CDN + 'gone.png', 'alt': ''}], 'charts': [CHART]}
+    answer = {'now': full, 'status': 200, 'type': 'application/json', 'wait': 0}
+    async def start(w=1440, h=1000, **more):
+        pg = await open_page(b, w, h, errors, claude=False, **more)
+        async def api(r):
+            asked.append(r.request.url)
+            if 'photo=' in r.request.url: return await r.fulfill(status=502, content_type='application/json', body='{"problem":"gone"}')
+            await asyncio.sleep(answer['wait'])
+            await r.fulfill(status=answer['status'], content_type=answer['type'], body=json.dumps(answer['now']))
+        async def cdn(r):
+            asked.append(r.request.url + ' ' + str(r.request.headers.get('referer')))
+            if 'gone' in r.request.url: return await r.fulfill(status=404, body='')
+            await r.fulfill(body=back if 'back' in r.request.url else front, content_type='image/png', headers={'access-control-allow-origin': '*'})
+        await pg.route('**/api/shop?**', api); await pg.route(CDN + '**', cdn)
+        await pg.click('[data-step="2"]'); await pg.wait_for_timeout(700)
+        return pg
+    pg = await start()
+    T = lambda s: pg.inner_text(s)
+    async def wait(ms=500): await pg.wait_for_timeout(ms)
+    async def click(s, ms=500): await pg.click(s); await wait(ms)
+    count = lambda s: pg.locator(s).count()
+    stored = lambda: pg.evaluate("JSON.parse(localStorage.getItem('wearperfect.own') || '[]')")
+    kept = lambda: pg.evaluate("new Promise(ok => { const r = indexedDB.open('wearperfect', 1); r.onsuccess = () => { const q = r.result.transaction('photos').objectStore('photos').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; })")
+    # how many points of the picture have about this colour: yellow is only on the front, green only on the back
+    PAINT = {'yellow': 'r > 150 && g > 120 && b < g * 0.55', 'green': 'g > 90 && g > r * 1.5 && g > b * 1.4'}
+    async def seen(c): return await pg.evaluate("async test => { const i = new Image(); i.src = document.querySelector('#view').toDataURL(); await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, is = new Function('r', 'g', 'b', 'return ' + test); let n = 0; for (let k = 0; k < d.length; k += 4) if (is(d[k], d[k + 1], d[k + 2])) n++; return n; }", PAINT[c])
+    marks = lambda: pg.eval_on_selector_all('[data-mark]', 'x => Object.fromEntries(x.map(e => [e.dataset.mark, e.textContent]))')
+    LINK = 'Look at this https://www.lumo-shop.com/p/river-tee?utm_source=share&size=m'
+
+    # a shop that can be read, with a size table and photos
+    await click('#addOwn'); answer['wait'] = 0.6
+    await click('#readLink', 200); check('an empty link is asked for', 'paste the link' in await T('#toast'), await T('#toast'))
+    await pg.fill('#shopLink', 'a nice shirt'); await click('#readLink', 200); check('words without a link are not sent', 'No link' in await T('#toast') and not asked, await T('#toast'))
+    await pg.fill('#shopLink', LINK); await click('#readLink', 150)
+    check('it says that it is reading', 'Reading' in await T('#shopSaid') and await pg.is_disabled('#readLink'), await T('#shopSaid'))
+    await click('#addSave', 200); check('nothing is added while it reads', 'still being read' in await T('#toast') and await count('#addForm') == 1)
+    await pg.wait_for_selector('.dots', timeout=30000); await wait(2500)
+    check('only the link is sent, without what follows people around', asked[0].endswith('page=https%3A%2F%2Fwww.lumo-shop.com%2Fp%2Friver-tee%3Fsize%3Dm') and sum('page=' in a for a in asked) == 1, asked[0])
+    check('the shop does not learn where its photos are used', all(a.endswith(' None') for a in asked if a.startswith(CDN)), str(asked[1:3]))
+    check('the shop is shown with brand, price and link', 'Lumo, ₹1,299' in await T('#found') and await pg.get_attribute('#found a', 'rel') == 'noopener noreferrer', await T('#found'))
+    check('text from a shop stays text', '<img src=x' in await T('#found') and await pg.evaluate('window.bad === undefined'))
+    await click('#shopFacts summary', 200); said = ' '.join((await T('#shopFacts')).split()); check('everything the shop says can be read', 'Made of 100% Cotton' in said and 'Fit Regular' in said and 'Wash <b>Cold</b>' in said, said)
+    check('each answer says where it came from', await marks() == {'kind': 'From the shop: tee', 'cloth': 'From the shop: 100% cotton', 'sizes': 'From the shop'}, str(await marks()))
+    check('the size table is filled in', 'M 42 28' in ' '.join((await T('#chartSeen')).split()), await T('#chartSeen'))
+    check('a front and a back were picked, and called a guess', await pg.get_attribute('[data-pic="0"]', 'aria-pressed') == 'true' and 'guess' in (await T('#photos')).lower())
+    await pg.screenshot(path=str(OUT / 'shop-form.png'))
+    await click('#photos .seg [data-v=back]', 1500); check('the photo with only hair is the back', await pg.get_attribute('[data-pic="1"]', 'aria-pressed') == 'true')
+    check('a photo that cannot be opened is left out', await pg.locator('[data-pic="2"]').is_hidden())
+    await click('#photos .seg [data-v=front]', 1500)
+    # the dots
+    peek = lambda: pg.get_attribute('#photoPeek img', 'src'); before = await peek()
+    box = await pg.locator('.grip').nth(2).bounding_box(); await pg.locator('.grip').nth(2).scroll_into_view_if_needed(); box = await pg.locator('.grip').nth(2).bounding_box(); x, y = box['x'] + 22, box['y'] + 22
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x - 30, y - 40, steps=4); await wait(100)
+    check('the place under the finger is shown larger while dragging', await pg.locator('.glass').is_visible()); await pg.mouse.up(); await wait(1200)
+    moved = await pg.locator('.grip').nth(2).bounding_box(); check('a dot can be dragged', abs(moved['x'] - box['x'] + 30) < 2 and abs(moved['y'] - box['y'] + 40) < 2 and not await pg.locator('.glass').is_visible(), str(moved))
+    after = await peek(); check('and the small picture follows', after != before)
+    await pg.focus('.grip >> nth=2'); [await pg.keyboard.press(k) for k in ('ArrowRight', 'ArrowDown')]; await wait(1000); nudged = await pg.locator('.grip').nth(2).bounding_box()
+    check('the arrow keys move it too', nudged['x'] > moved['x'] + 1 and nudged['y'] > moved['y'] + 1 and await pg.evaluate("document.activeElement.classList.contains('grip')") and await peek() != after)
+    await click('#addSave', 1800)
+    tile = '.tile.on[data-tile^=own_]'; words = await T(tile)
+    check('it is put on, with its best size', 'Lumo, ₹1,299' in words and await count(tile + ' [data-size]') == 3 and await count(tile + ' [data-size].best') == 1, words)
+    link = pg.locator(tile + ' [data-shop]'); check('the way back to the shop is safe', await link.get_attribute('href') == full['link'] and await link.get_attribute('target') == '_blank' and await link.get_attribute('rel') == 'noopener noreferrer')
+    f = (await seen('yellow'), await seen('green')); check('the print of the front photo is on the front', f[0] > 60 and f[1] < 20, str(f))
+    for _ in range(4): await click('[data-tool=turn]', 250)
+    await wait(1200); r = (await seen('yellow'), await seen('green')); check('and the print of the back photo is on the back', r[1] > 60 and r[0] < 20, str(r))
+    await pg.screenshot(path=str(OUT / 'shop-back.png'))
+    spec = (await stored())[0]; check('the photo is not in the list of sizes', len(json.dumps(spec)) < 2000 and await kept() == [spec['photo']], json.dumps(spec)[:200])
+    # the next visit, and a change
+    await pg.reload(); await wait(4000); check('the photo is still there on the next visit', await seen('yellow') > 60, str(await seen('yellow')))
+    await click('[data-step="2"]', 800); await click(tile + ' [data-change]', 2500)
+    check('its photos and dots come back to be changed', await count('.shot[data-pic]') == 2 and await count('.grip') == 5 and 'Lumo' in await T('#found') and await count('#shopLink') == 0)
+    await click('#addSave', 1500); check('saving without a change keeps the photo', (await stored())[0] == spec)
+    await click(tile + ' [data-change]', 2000); await click('.shot[aria-pressed=true]', 400); await click('#photos .seg [data-v=back]', 800); await click('.shot[aria-pressed=true]', 400)
+    check('without photos there are colours again', await count('.swatches') == 1 and await count('.dots') == 0); await click('#addSave', 1500); check('and the photo is off', 'photo' not in (await stored())[0] and await seen('yellow') < 20)
+    await pg.reload(); await wait(3500); check('a photo that nothing uses is thrown away', await kept() == [], str(await kept()))
+
+    # the same without a size table
+    answer.update(now=dict(full, charts=[], title='River Tee'), wait=0); await click('[data-step="2"]', 800); await click('#addOwn'); await pg.fill('#shopLink', LINK); await pg.press('#shopLink', 'Enter'); await pg.wait_for_selector('.dots', timeout=30000); await wait(1500)
+    check('a missing size table is asked for', 'No size table' in await T('#noChart') and 'S, M and L' in await T('#noChart'), await T('#noChart'))
+    await click('#addSave', 300); check('and it is not made up', await T('#toast button') == 'Go on without' and await count('#addForm') == 1, await T('#toast'))
+    await click('#toast button', 1800); words = await T(tile)
+    check('then it is worn with "Size not known"', 'Size not known' in words and 'Add its sizes' in words and await count(tile + ' [data-size]') == 0, words)
+    check('and nobody says that it fits', 'not known' in await T('#wearing') and 'Everything fits' not in await T('#verdict'), await T('#verdict'))
+    await click('[data-fit=fitmap]', 1200); check('the fit map has no colour for it', 'Not checked' in await T('#legend'), await T('#legend')); await click('[data-fit=dressed]', 900)
+    await click('[data-step="1"]', 500); await click('.pickcard[data-code=HUM_M_06]', 2000); check('it follows a larger body', (await pg.evaluate("JSON.parse(localStorage.getItem('wearperfect.visit')).worn.top.size"))[0] == '~')
+    # a saved look keeps the photo, also when the clothes are deleted
+    await click('#saveLook', 1500); await click('[data-step="2"]', 700); await click(tile + ' [data-change]', 1500); await click('#addDelete', 900); await pg.reload(); await wait(3500)
+    await click('nav a[data-view=saved]', 2500); check('a saved look names it without a size', 'River Tee,' in await T('#panel .look') and '~' not in await T('#panel .look'), await T('#panel .look'))
+    await pg.click('#panel button:has-text("Wear this")'); await wait(2500); check('and brings its photo back', await seen('yellow') > 60, str(await seen('yellow')))
+
+    # shops that cannot be read, and the other way to add it
+    M = 'Gant Men Wine Regular Fit Solid Pure Cotton Shirt https://www.myntra.com/mailers/shirts/gant/gant-men-wine-regular-fit-solid-pure-cotton-shirt/45446582/buy?utm_source=social_share&shared=true'
+    await click('[data-step="2"]', 700); await click('#addOwn')
+    for code, status, words in [('refused', 403, 'Myntra does not let other apps read its pages.'), ('busy', 503, 'did not let the app in just now'), ('missing', 404, 'no page at this link'), ('slow', 504, 'took too long'), ('nothing', 422, 'No clothes were found'), ('gone', 502, 'did not answer'), ('many', 429, 'Wait a minute')]:
+        answer.update(now={'problem': code}, status=status); await pg.fill('#shopLink', M); await click('#readLink', 500)
+        check('a plain message when a shop says: ' + code, words in await T('#shopProblem') and (await count('#shopProblem button:has-text("Try again")') == 1) == (code in ['busy', 'slow', 'gone', 'many']), await T('#shopProblem b'))
+    answer.update(now='x', status=404, type='text/html'); await click('#readLink', 500); check('a copy of the app without the reader says so', 'cannot read links' in await T('#shopProblem'), await T('#shopProblem b'))
+    answer.update(now={'problem': 'refused'}, status=403, type='application/json'); await click('#readLink', 500)
+    check('the words in the link are used all the same', await marks() == {'kind': 'From the link: shirt', 'cloth': 'From the link: cotton', 'color': 'From the link: wine'} and await pg.input_value('#c-name') == 'Gant Wine Shirt', str(await marks()) + await pg.input_value('#c-name'))
+    await pg.screenshot(path=str(OUT / 'shop-refused.png'))
+    await click('#useWords', 200); check('empty words are asked for', 'paste the words' in await T('#toast'))
+    await pg.fill('#shopWords', 'GANT\nMen Wine Regular Fit Solid Pure Cotton Shirt\nMaterial & Care\n60% Linen 40% Cotton\nSleeve Length\nLong Sleeves\n' + CHART); await click('#useWords', 400)
+    check('pasted words fill in the cloth and the sizes', await pg.input_value('#clothPick') == 'linen' and 'L 44 29' in ' '.join((await T('#chartSeen')).split()) and 'sizes were found' in await T('#toast'), await T('#toast'))
+    await pg.set_input_files('#addPhotos', [{'name': 'notes.jpg', 'mimeType': 'image/jpeg', 'buffer': b'not a photo'}]); await wait(600); check('a file that is no photo is refused', 'could not be opened' in await T('#toast') and await count('.shot[data-pic]') == 0)
+    await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': drawn(top='#642837', dot='#f0d22c')}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1500)
+    n = len(asked); await click('#addSave', 1800); own_ = (await stored())[-1]
+    check('a photo from the phone is put on', await seen('yellow') > 60 and own_['shop']['link'].startswith('https://www.myntra.com/') and own_['cloth'] == 'linen' and len(own_['sizes']) == 3, json.dumps(own_)[:300])
+    check('and it never leaves the device', len(asked) == n)
+    # trousers take the cloth only; changing the kind asks for other places
+    await click('#addOwn'); await click('[data-kind=jeans]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1200)
+    check('trousers ask for a piece of the cloth', await count('.grip') == 4 and 'onto one leg' in await T('#photos') and await count('#photos .seg') == 0); await click('[data-kind=dress]', 1500); check('a dress asks for its own dots', await count('.grip') == 5)
+    n = len(await stored()); await click('#addBack', 800); check('going back adds nothing', len(await stored()) == n and await count('#addForm') == 0, str(len(await stored())))
+    await pg.close()
+
+    # on a phone
+    answer.update(now=full, status=200)
+    pg = await start(390, 800, has_touch=True, is_mobile=True, device_scale_factor=2); await click('#addOwn'); await pg.fill('#shopLink', LINK); await pg.tap('#readLink'); await pg.wait_for_selector('.dots', timeout=30000); await wait(2500)
+    check('phone: nothing sticks out at the side', await pg.evaluate('document.documentElement.scrollWidth') <= 390, str(await pg.evaluate('document.documentElement.scrollWidth')))
+    size = await pg.evaluate("[...document.querySelectorAll('.grip, .shot, #readLink, .addshots')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length"); check('phone: everything is large enough for a finger', size == 0, str(size))
+    await pg.locator('.dots').scroll_into_view_if_needed(); await wait(300); top = await pg.evaluate('scrollY'); box = await pg.locator('.grip').nth(0).bounding_box(); cdp = await pg.context.new_cdp_session(pg)
+    touch = lambda t, x=0, y=0: cdp.send('Input.dispatchTouchEvent', {'type': t, 'touchPoints': [] if t == 'touchEnd' else [{'x': x, 'y': y}]})
+    x, y = box['x'] + 22, box['y'] + 22; await touch('touchStart', x, y)
+    for i in range(1, 6): await touch('touchMove', x + 4 * i, y + 8 * i); await wait(40)
+    await pg.screenshot(path=str(OUT / 'shop-phone.png')); await touch('touchEnd'); await wait(800); now = await pg.locator('.grip').nth(0).bounding_box()
+    check('phone: a finger moves the dot, not the page', abs(now['y'] - box['y'] - 40) < 4 and await pg.evaluate('scrollY') == top, str([box['y'], now['y'], top, await pg.evaluate('scrollY')]))
+    await pg.tap('#addSave'); await wait(2000); check('phone: it is on', await count('.tile.on[data-tile^=own_]') == 1); await pg.screenshot(path=str(OUT / 'shop-phone-on.png')); await pg.close()
+    odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with clothes from a shop', not odd, str(odd[:3]))
+
+PARTS = {'walk': walk, 'shop': shop, 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
 PARTS.update({str(w): (lambda b, w=w, h=h: width(b, w, h)) for w, h in [(360, 640), (390, 800), (700, 900), (760, 900), (1100, 800)]})
 async def main():
     chosen = sys.argv[1:] or list(PARTS)

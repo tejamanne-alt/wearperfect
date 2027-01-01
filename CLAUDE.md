@@ -6,7 +6,7 @@ Plain HTML, CSS and JavaScript with no build step, and three.js r128 from jsDeli
 
 ## Run and check
     npm install                 # three 0.128, used by the browser tests
-    npm start                   # http://localhost:8080
+    npm start                   # http://localhost:8080, with /api/shop (tools/serve.js)
     npm test                    # logic checks
     pip install -r requirements.txt && python3 -m playwright install chromium
     npm run test:ui             # browser walk-through; screenshots go to /tmp/wearperfect-shots
@@ -25,6 +25,9 @@ The automated checks do not judge how the figure looks.
 | `js/figure.js` | Reshapes the two real figures to any body type or slider value |
 | `js/fit.js` | Garment size charts, fit verdicts, and how spare cloth hangs |
 | `js/clothes.js` | Cloths, kinds of clothing, and clothes people add: checking, guessing, reading a pasted chart |
+| `js/product.js` | A shop's words to clothes: finds the link, kind, cloth, colour, name, price |
+| `js/photo.js` | A photo to cloth: guesses the dots, cuts the garment out, keeps photos in the browser |
+| `api/shop.js`, `api/_lib/` | The server function that reads one product page or photo; the only server code |
 | `js/tailor.js` | Cuts the clothes for the real figures: shape, collars, cuffs, bands, buttons |
 | `js/fabric.js` | Draws the cloth: weave, folds, seams, pockets |
 | `js/scene.js` | three.js stage, garments on the figure, measuring tape |
@@ -63,6 +66,20 @@ what still cannot be told apart is in `lost`, and the form says so. `WP.fromChar
 against its neighbours, and returns what it changed (`other`, `sleeve`) and what the person must answer (`person`,
 `short`, `falls`). `asIs` skips all that for a chart opened again with "Change", because those numbers were settled before.
 A sweater's ribbed bottom edge opens up much further than its cloth (`give`).
+
+## How a product link works
+`GET /api/shop?page=` gives the facts of one page, `?photo=` one picture; errors are `{problem: code}`, and `js/app.js` has
+a plain sentence for each. It is public, so keep its limits (`api/_lib/web.js`): https on the usual port only, every
+redirect checked again, the address looked up once and refused if it is private, size, time and number of calls
+capped. It reads robots.txt first and obeys it. NEVER work around a shop that refuses: no browser's name, no proxy, no
+copy from elsewhere. Its public name is `ProductLinkReader`; do not put the owner's or the app's name in it.
+
+`WP.readProduct` says only what it found (`said`), and the form marks each answer with where it came from. Text from a
+shop is untrusted: it goes in with `textContent`. A garment record carries `shop`, `unsized`, `short` and `photo`, an id in
+IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.
+
+`WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
+everything else; legs use only `tile`. Real people's photos never go into this repository; tests draw their own.
 
 ## How the screen works
 `render()` in `js/app.js` draws the panels again from `state`; `refreshers` run while a slider moves.
@@ -124,7 +141,8 @@ When a phone takes the graphics memory back, three.js restores itself but draws 
 https://wearperfect.vercel.app is the Vercel project `wearperfect` (team `astralumen`). It is NOT linked to
 this repository yet, because Vercel's GitHub app is not installed on the owner's GitHub account. Until it is, a
 push does not update the site: each deployment is a small build script that downloads one commit from
-GitHub and keeps `index.html`, `css`, `js`, `fonts` and `models`. Once linked, a push to `main` updates it, and
+GitHub and keeps `index.html`, `css`, `js`, `fonts` and `models`. From the product link on it also needs `api/shop.js` and
+`api/_lib/*.js` among its own files, or links cannot be read. Once linked, a push to `main` updates it, and
 `vercel.json` and `.vercelignore` do the same job. The app itself has no build step.
 
 ## Not done

@@ -38,6 +38,17 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   numbers look like a person and not like clothes, when a sleeve could be a short one measured from the neck or a longer
   one measured from the shoulder, or when a size is smaller than the one before. The clothes stay in the browser
   (`wearperfect.own`), and a saved look carries its own copy.
+  A product link can fill that form in. The app's own small server function (`api/shop.js`) reads the one page, as the
+  plainly named `ProductLinkReader`, and gives back the name, brand, price, cloth, colour, details, sizes, size tables
+  and photos (`js/product.js` turns the words into a kind, a cloth and a colour). Every answer is marked "From the shop",
+  "From the link" or "A guess", and can be corrected before the garment is added. It first reads the shop's robots.txt
+  and keeps to it: when a shop does not let apps read its pages, the app says so and does not try another way. Then the
+  person adds the photos or screenshots, and pastes the words and the size table; the same steps follow. A size table
+  that is missing is asked for, never made up: without one the garment can still be worn, as "Size not known".
+  A photo puts the real cloth, colour and print on the figure (`js/photo.js`). The app guesses which photo is the front
+  and which the back, and where the garment is in it; five dots can be dragged to correct that. From a photo of trousers
+  only the cloth is taken. Photos are cut in the browser and kept there (`wearperfect`, a small IndexedDB); photos from
+  the phone are never sent anywhere.
   Cap, sunglasses, shoes and watch (`js/extras.js`) are for looks only: their size is not checked.
   Skin, hair and fine measurement sliders are folded away in the Body tab; the library, GLB checker and
   downloads are behind "For shop staff" in the footer. "My looks" keeps saved outfits, each pictured
@@ -60,7 +71,7 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
 
 ## Commands
     npm install
-    npm start                  # http://localhost:8080
+    npm start                  # http://localhost:8080, with the page reader
     npm test                   # logic checks
     npm run test:ui            # browser walk-through; needs `pip install -r requirements.txt` and Chrome or Chromium
     node tools/calibrate_figures.js
@@ -75,6 +86,12 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 ## Tested so far
 - The browser walk-through passes in headless Chrome, at widths from 360 to 1440 px (the Measure view also at 320), with a stand-in
   for the artifact database and downloads, and as an ordinary web page without them. It has not been tried by real first-time users.
+- Product links: on 1 January 2027 pages of Snitch were read, from the developer's computer. Fabindia, Everlane
+  and Allbirds allow it in their robots.txt but answered "too many requests". Gant (India) and Myntra did not let the
+  reader in, so for those the photos and words have to be added by hand. Not yet tried from the online server.
+- Photos on the figure were tried on real photos of six garments from one shop, front and back. The guess
+  of front or back was right on 35 of 36 photos from that shop; other shops' photos may do worse. The photos in the
+  tests are drawn by code.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
   development mannequins. On the Meshy pair the files pass the in-app checker apart from the
@@ -90,8 +107,12 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 - Real size charts for the clothes that come with the app. The ones in `js/fit.js` are generic samples,
   and the app says so. Replace them with a shop's chart of the clothes themselves (measured flat, not body
   sizes). Until then a chart can be pasted under "Add your own clothes".
-- Added clothes are drawn from their kind, cloth, colour and sizes, not from a photo: no prints, hoods,
-  lapels, pleats or trims, and one neckline for each kind. Jeans are drawn with straight legs until their leg opening is known. The stretch and softness of each cloth are typical
+- A photo changes the cloth, not the cut: there are no hoods, lapels, pleats or trims, and one neckline for each kind.
+  Collars, cuffs and sleeves get the plain cloth, so a print on a sleeve is not shown. Without a photo of the back, the
+  back is plain cloth. The sides, which no photo shows, are filled in. Arms, hair or a bag in front of the clothes leave
+  a place that is filled with cloth, and a person who stands turned away hides part of a print. On trousers the pockets
+  and seams are drawn, not taken from the photo. Colours are only as true as the shop's light.
+- Jeans are drawn with straight legs until their leg opening is known. The stretch and softness of each cloth are typical
   values, not measured on real fabric.
 - In the app: other languages (the words are English only), LOD switching, mesh and texture compression, device detection.
 - Garment morph targets. Drive them from size and stretch, never from the body's morph weights,

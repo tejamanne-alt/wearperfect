@@ -43,7 +43,7 @@
   WP.STATES = {
     wont: { label: 'Too small', rank: 5 }, tight: { label: 'Very tight', rank: 4 },
     stretched: { label: 'Tight', rank: 3 }, snug: { label: 'A bit tight', rank: 2 },
-    loose: { label: 'Loose', rank: 1 }, good: { label: 'Fits well', rank: 0 }
+    loose: { label: 'Loose', rank: 1 }, good: { label: 'Fits well', rank: 0 }, unknown: { label: 'Size not known', rank: -1 }
   };
 
   /* The sizes of a garment in the order of its chart. An object would put 00 after 16. */
@@ -61,7 +61,7 @@
     const offset = preference === 'close' ? -0.3 : preference === 'relaxed' ? 0.8 : 0.3;
     let penalty = 0;
     /* A number that was only guessed is good enough to draw with, but nothing is said about it. */
-    const knows = k => gm[k] !== undefined && !(g.guessed || []).includes(k), upper = g.slot === 'top' || g.slot === 'outer';
+    const knows = k => gm[k] !== undefined && (g.unsized || !(g.guessed || []).includes(k)), upper = g.slot === 'top' || g.slot === 'outer';
     /* a short top ends before it reaches the hips, or even the waist */
     const reaches = zone => !upper || !gm.length || !(zone === 'hip' || zone === 'waist') || gm.length > body.torsoLength * (zone === 'hip' ? 0.95 : 0.58) - 3;
     const zones = Object.keys(g.ease).filter(z => knows(z) && reaches(z)).map(zone => {
@@ -102,6 +102,8 @@
     }
     if ((g.slot !== 'bottom' && gm.length > body.inseam + body.torsoLength - 3) || (g.kind === 'skirt' && gm.length > body.inseam + body.torsoLength * 0.4 - 5)) { plain.push('It touches the floor.'); penalty += 2; }
     const worst = zones.reduce((a, z) => WP.STATES[z.state].rank > WP.STATES[a].rank ? z.state : a, 'good');
+    /* In a usual size, which is only good for a picture, nothing may be said about the fit. */
+    if (g.unsized) return { size, zones: [], notes: [], plain: [], worst: 'unknown', penalty, fits: worst !== 'wont' };
     return { size, zones, notes, plain, worst, penalty, fits: worst !== 'wont' };
   };
 
