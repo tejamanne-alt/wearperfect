@@ -679,13 +679,14 @@ async def shop(b, photos=False, links=False):
     LINK = 'Look at this https://www.lumo-shop.com/p/river-tee?utm_source=share&size=m'
     if photos:
         # sleeves: a photo with bare arms says short, the person can say long, and a number says more than both
-        await click('#addOwn'); await click('[data-kind=shirt]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await pg.wait_for_selector('#trialName', timeout=30000); await wait(900)
+        await click('#addOwn'); await click('[data-kind=shirt]'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1500)
+        check('the figure waits for the sizes', await count('#trialName') == 0 and await count('#photoPeek img') == 1); await click('.seg [data-v=cm] >> nth=-1', 800); await pg.fill('#c-chest', '53'); await pg.wait_for_selector('#trialName', timeout=30000); await wait(900)
         arms = lambda: pg.evaluate("WP.garment('own_trial').sizes.male[WP.garment('own_trial').order[0]].sleeve"); pressed = lambda: pg.get_attribute('#sleeveAsk [data-v=short]', 'aria-pressed')
         check('bare arms in the photo: short sleeves, called a guess', await pressed() == 'true' and 'A guess' in await T('#sleeveAsk') and await arms() == 24, str(await arms()))
         await pg.locator('#sleeveAsk').scroll_into_view_if_needed(); await pg.screenshot(path=str(OUT / 'shop-sleeves.png'))
         await click('#sleeveAsk [data-v=long]', 1500); check('long, when the person says so', await pressed() == 'false' and 'A guess' not in await T('#sleeveAsk') and await arms() > 50, str(await arms()))
         await click('[data-pic="0"]', 900); check('a photo that is taken off leaves the figure too', await count('#trialName') == 0 and await seen('yellow') < 20); await click('[data-pic="0"]', 2000); check('another look at the photo does not change that', await pressed() == 'false' and await arms() > 50, str(await arms()))
-        await click('.seg [data-v=cm] >> nth=-1', 800); await pg.fill('#c-chest', '55'); await wait(1800); check('the figure follows the sizes while they are typed', await pg.evaluate("WP.garment('own_trial').own.sizes[0].chest") == 110); await click('#sleeveAsk [data-v=short]', 1200)
+        await pg.fill('#c-chest', '55'); await wait(1800); check('the figure follows the sizes while they are typed', await pg.evaluate("WP.garment('own_trial').own.sizes[0].chest") == 110); await click('#sleeveAsk [data-v=short]', 1200)
         await click('#addSave', 1800); mine = (await stored())[-1]; check('it is kept with the clothes', mine.get('short') is True and mine['sizes'][0]['chest'] == 110, json.dumps(mine)[:300])
 
         # a shirt kept by an earlier version, with its dots on a small piece, is cut again by itself
@@ -798,19 +799,28 @@ async def shop(b, photos=False, links=False):
     check('without photos there are colours again', await count('.swatches') == 1 and await count('.dots') == 0); await click('#addSave', 1500); check('and the photo is off', 'photo' not in (await stored())[0] and await seen('yellow') < 20)
     await pg.reload(); await wait(3500); check('a photo that nothing uses is thrown away', await kept() == [], str(await kept()))
 
-    # the same without a size table
+    # the same without a size chart: it is not accepted
     answer.update(now=dict(full, charts=[], title='River Tee'), wait=0); await click('[data-step="2"]', 800); await click('#addOwn'); await pg.fill('#shopLink', LINK); await pg.press('#shopLink', 'Enter'); await pg.wait_for_selector('.dots', timeout=30000); await wait(1500)
-    check('a missing size table is asked for', 'No size table' in await T('#noChart') and 'S, M and L' in await T('#noChart'), await T('#noChart'))
-    await click('#addSave', 300); check('and it is not made up', await T('#toast button') == 'Go on without' and await count('#addForm') == 1, await T('#toast'))
-    await click('#toast button', 1800); words = await T(tile)
-    check('then it is worn with "Size not known"', 'Size not known' in words and 'Add its sizes' in words and await count(tile + ' [data-size]') == 0, words)
-    check('and nobody says that it fits', 'not known' in await T('#wearing') and 'Everything fits' not in await T('#verdict'), await T('#verdict'))
-    await click('[data-fit=fitmap]', 1200); check('the fit map has no colour for it', 'Not checked' in await T('#legend'), await T('#legend')); await click('[data-fit=dressed]', 900)
-    await click('[data-step="1"]', 500); await click('.pickcard[data-code=HUM_M_06]', 2000); check('it follows a larger body', (await pg.evaluate("JSON.parse(localStorage.getItem('wearperfect.visit')).worn.top.size"))[0] == '~')
+    note = await T('#noChart'); check('a missing size chart is said at once', all(x in note for x in ('No size chart was found', 'cannot be put on', 'S, M and L')) and 'Needed' in await T('#chartHead'), note)
+    check('nothing goes on the figure without it', await count('#trialName') == 0 and await seen('yellow') < 20 and await count('#photoPeek img') == 1, str(await seen('yellow')))
+    check('and there is no way round it', await count('#addForm [data-v=none]') == 0 and await count('#addForm [data-v=one]') == 0)
+    had = len(await stored()); await click('#addSave', 600)
+    check('it is not put on', 'needs its size chart' in await T('#toast') and await count('#toast button') == 0 and await count('#addForm') == 1 and len(await stored()) == had and await pg.evaluate("document.activeElement.id") == 'chartText', await T('#toast'))
+    await pg.evaluate("window.scrollTo(0, 0); document.activeElement.blur()"); await click('#toChart', 400); check('the button leads to the place for it', await pg.evaluate("document.activeElement.id") == 'chartText')
+    await pg.fill('#chartText', CHART); await wait(1200); check('a chart that is typed is read in the right way, and typing can go on', await count('#addForm [data-v=round][aria-pressed=true]') == 1 and await pg.evaluate("document.activeElement.id") == 'chartText', await T('#chartSeen')); await wait(1500)
+    check('with it, the figure shows it and the note is gone', await count('#trialName') == 1 and await seen('yellow') > 60 and await count('#noChart') == 0, str(await seen('yellow')))
+    await click('#addSave', 1800); words = await T(tile); check('and then it is put on, with its best size', 'River Tee' in words and await count(tile + ' [data-size].best') == 1, words)
     # a saved look keeps the photo, also when the clothes are deleted
-    await click('#saveLook', 1500); await click('[data-step="2"]', 700); await click(tile + ' [data-change]', 1500); await click('#addDelete', 900); await pg.reload(); await wait(3500)
-    await click('nav a[data-view=saved]', 2500); check('a saved look names it without a size', 'River Tee,' in await T('#panel .look') and '~' not in await T('#panel .look'), await T('#panel .look'))
+    await click('#saveLook', 1500); await click('[data-step="2"]', 700); await click(tile + ' [data-change]', 1500); check('something from a shop is changed by its chart', await count('#addForm [data-v=one]') == 0 and 'M' in await pg.input_value('#chartText')); await click('#addDelete', 900); await pg.reload(); await wait(3500)
+    await click('nav a[data-view=saved]', 2500); check('a saved look names it', 'River Tee' in await T('#panel .look'), await T('#panel .look'))
     await pg.click('#panel button:has-text("Wear this")'); await wait(2500); check('and brings its photo back', await seen('yellow') > 60, str(await seen('yellow')))
+    # clothes kept from when a size chart was not needed: still there, but only worn when it is added
+    await pg.evaluate("""() => { const own = JSON.parse(localStorage.getItem('wearperfect.own')), s = own[own.length - 1]; s.sizes = []; s.unsized = true; s.name = 'Old Tee'; localStorage.setItem('wearperfect.own', JSON.stringify(own));
+        const v = JSON.parse(localStorage.getItem('wearperfect.visit')); v.worn.top = { id: s.id, size: '~4' }; localStorage.setItem('wearperfect.visit', JSON.stringify(v)); }"""); await pg.reload(); await wait(3000); await click('[data-step="2"]', 700)
+    old = '.tile[data-tile^=own_]:has-text("Old Tee")'; words = await T(old)
+    check('old clothes without sizes are kept, but not worn', 'Size not known' in words and 'size chart' in words and await count(tile) == 0 and 'Old Tee' not in await T('#wearing'), words)
+    await click(old + ' [data-wear]', 2500); check('their button asks for the chart', await count('#addForm') == 1 and await count('#noChart') == 1 and await count('#trialName') == 0)
+    await pg.fill('#chartText', CHART); await wait(1200); await click('#addSave', 1800); check('and then they are worn', 'Old Tee' in await T(tile) and await count(tile + ' [data-size]') == 3 and await seen('yellow') > 60, await T('#wearing'))
 
     # shops that cannot be read, and the other way to add it
     M = 'Gant Men Wine Regular Fit Solid Pure Cotton Shirt https://www.myntra.com/mailers/shirts/gant/gant-men-wine-regular-fit-solid-pure-cotton-shirt/45446582/buy?utm_source=social_share&shared=true'

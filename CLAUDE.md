@@ -78,7 +78,9 @@ copy from elsewhere. Its public name is `ProductLinkReader`; do not put the owne
 clothes' own wins over one of people (`takeCharts`). When another link is read, `dropPhotos` takes the last shop's photos off the figure.
 `WP.readProduct` says only what it found (`said`), and the form marks each answer with where it came from. Text from a
 shop is untrusted: it goes in with `textContent`. A garment record carries `shop`, `unsized`, `short` and `photo`, an id in
-IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.
+IndexedDB. Nothing is worn without its size chart (`needsChart`, `noChart`): something from a shop has only the chart to fill in, something at
+home can also be measured. `unsized` is left on clothes kept from before that rule, and is used for the small picture that checks the dots; such
+garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.
 
 `WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
 everything else; legs use only `tile`. It must never take a face or an arm for clothes, for any skin: `skin` and the tests in
@@ -127,6 +129,8 @@ After changing body type values in `js/body.js`, regenerate the seed file:
 - The SQL in `supabase/` has never been run on a real project. Ask before applying anything.
 - This repository is public. Never commit keys, tokens or personal details.
 - Garments never enlarge to fit a body. A shortfall under 1 cm reads "A bit tight".
+- A size chart is a must for every product. Without one the app does not accept it.
+- Clothes must hang naturally, as in real life, by the numbers on their size chart.
 
 ## State at handoff (1 January 2027)
 Logic checks, the browser walk-through and the database checks pass. Every body type gets a size

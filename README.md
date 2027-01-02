@@ -43,8 +43,9 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   and photos (`js/product.js` turns the words into a kind, a cloth and a colour). Every answer is marked "From the shop",
   "From the link" or "A guess", and can be corrected before the garment is added. It first reads the shop's robots.txt
   and keeps to it: when a shop does not let apps read its pages, the app says so and does not try another way. Then the
-  person adds the photos or screenshots, and pastes the words and the size table; the same steps follow. A size table
-  that is missing is asked for, never made up: without one the garment can still be worn, as "Size not known".
+  person adds the photos or screenshots, and pastes the words and the size table; the same steps follow. Without a
+  size table nothing is put on: the form says so at once, and asks for the table (pasted or typed; the line of one's own
+  size is enough). Clothes kept from before this rule stay in the list, and can be worn once their table is added.
   A photo puts the real cloth, colour and print on the figure (`js/photo.js`). The app guesses which photo is the front
   and which the back, and where the garment is in it; five dots can be dragged to correct that, and a short text under the photo says what each dot is for. From a photo of trousers
   only the cloth is taken. A collar, cuffs and bands of another plain colour keep that colour. Bare arms in the photo mean

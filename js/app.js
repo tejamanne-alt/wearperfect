@@ -99,7 +99,7 @@
   /* Clothes the person added come first, the newest on top. */
   const ownClothes = () => state.own.map(s => WP.garment(s.id)).filter(Boolean).reverse();
   const wearable = () => ownClothes().concat(WP.GARMENTS.filter(g => !g.only || g.only === state.presentation));
-  const sizesOf = g => WP.sizesOf(g, state.presentation), hasSizes = w => !WP.garment(w.id).unsized && sizesOf(WP.garment(w.id)).length > 1;
+  const sizesOf = g => WP.sizesOf(g, state.presentation), hasSizes = w => sizesOf(WP.garment(w.id)).length > 1;
   const ONE = 'One size', sizeWord = size => size === ONE ? ONE : size[0] === '~' ? WP.STATES.unknown.label : 'Size ' + size;   /* ~ see usualRows in clothes.js */
   const bestOf = g => WP.recommendSize(g, state.meas, state.presentation, state.pref).best;
   const suggest = g => { const all = sizesOf(g); return (bestOf(g) || { size: all[all.length - 1] }).size; };
@@ -119,8 +119,11 @@
     return { k, unit: k === 1 ? m.unit : m.unit === 'kg' ? 'lb' : 'in', out: v => k === 1 ? v : Math.round(v / k * 10) / 10, back: v => k === 1 ? v : Math.round(v * k * 100) / 100 };
   }
 
+  /* Clothes go on by their size chart. Without one they stay in the list until it is added. */
+  const needsChart = id => !!(WP.garment(id) || {}).unsized;
   function wear(id, size) {
     const g = WP.garment(id);
+    if (needsChart(id)) return;
     /* a dress takes the place of a top and trousers; a jacket goes over anything */
     if (g.slot === 'full') { delete state.worn.top; delete state.worn.bottom; } else if (g.slot !== 'outer') delete state.worn.full;
     state.worn[g.slot] = { id, size: size || suggest(g) };
@@ -129,8 +132,6 @@
   const wornList = () => ['outer', 'full', 'top', 'bottom'].map(slot => state.worn[slot]).filter(Boolean);
   const extraList = () => WP.ACCESSORIES.filter(a => state.extras.includes(a.id));
   const resize = () => Object.values(state.worn).forEach(w => { w.size = suggest(WP.garment(w.id)); });
-  /* What nobody knows the size of is drawn in the usual size for this body, whatever body that is. */
-  const freeSizes = () => Object.values(state.worn).forEach(w => { const g = WP.garment(w.id); if (g && g.unsized) w.size = suggest(g); });
   /* The outfit shown before anything has been picked. */
   function outfit() { wear('jeans'); wear('tee'); state.extras = ['shoes']; state.sel = 'tee'; state.cmpSizes = []; }
 
@@ -275,6 +276,8 @@
     const clothes = storedOutfit(a), extras = storedExtras(a);
     clothes.filter(w => WP.garment(w.id).own && !state.own.some(s => s.id === w.id)).forEach(w => shelve(WP.garment(w.id).own));
     if (Array.isArray(look.outfit)) { state.worn = {}; clothes.forEach(w => wear(w.id, w.size)); } else resize();
+    const bare = clothes.filter(w => needsChart(w.id)).map(w => WP.garment(w.id).name);
+    if (bare.length) setTimeout(() => toast(listed(bare) + (bare.length > 1 ? ' are' : ' is') + ' left out. First add the size chart.'), 400);
     if (extras) state.extras = extras.filter(id => WP.accessory(id));
     state.sel = null; state.comparing = false; state.fit = 'dressed'; state.step = 2;
     location.hash = 'studio';
@@ -327,6 +330,7 @@
   /* One tap puts an item on, the next takes it off. */
   function toggle(id) {
     const extra = WP.accessory(id), item = extra || WP.garment(id);
+    if (!extra && needsChart(id)) { editOwn(item); return askChart(); }
     if (extra) state.extras = state.extras.includes(id) ? state.extras.filter(x => x !== id) : state.extras.concat(id);
     else if (wornAs(id)) { delete state.worn[item.slot]; if (state.sel === id) state.sel = null; }
     else { wear(id); state.sel = id; }
@@ -462,16 +466,13 @@
   /* What to do about it, for one item in the size it is worn in. */
   function advice(w) {
     const best = bestOf(WP.garment(w.id));
-    if (WP.garment(w.id).unsized) return 'Add its sizes to see if it fits.';
     if (!hasSizes(w)) return best ? '' : 'It does not fit you.';
     return !best ? 'No size fits you.' : best.size !== w.size ? 'Size ' + best.size + ' is better.' : w.size + ' is your best size.';
   }
   function overall() {
     const list = wornList().map(w => ({ w, g: WP.garment(w.id), r: fitOf(w) }));
     if (!list.length) return { st: null, text: 'No clothes on yet' };
-    const worst = list.reduce((a, b) => WP.STATES[b.r.worst].rank > WP.STATES[a.r.worst].rank ? b : a), blank = list.filter(x => x.r.worst === 'unknown'), rest = list.filter(x => x.r.worst !== 'unknown');
-    if (!rest.length) return { st: 'unknown', text: 'Size not known', tip: advice(worst.w) };
-    if (worst.r.worst === 'good' && blank.length) return { st: 'good', text: rest.map(x => x.g.name).join(' and ') + (rest.length > 1 ? ': fit well' : ': fits well'), tip: blank.map(x => x.g.name).join(' and ') + ': size not known' };
+    const worst = list.reduce((a, b) => WP.STATES[b.r.worst].rank > WP.STATES[a.r.worst].rank ? b : a);
     if (worst.r.worst === 'good') return { st: 'good', text: list.length > 1 ? 'Everything fits' : worst.g.name + ': fits well' };
     return { st: worst.r.worst, text: worst.g.name + ': ' + WP.STATES[worst.r.worst].label.toLowerCase(), tip: advice(worst.w) };
   }
@@ -499,7 +500,6 @@
   function update3d(sliding) {
     if (!stage) return;
     moving = sliding === true;
-    if (!moving) freeSizes();
     clearTimeout(settle);
     if (pending) return;
     pending = true;
@@ -795,7 +795,7 @@
   /* ---------- Add your own clothes ---------- */
   const DYES = [['#34383f', 'Black'], ['#f1f1ee', 'White'], ['#8d939b', 'Grey'], ['#35507a', 'Dark blue'], ['#5b8fd0', 'Blue'], ['#4f8a63', 'Green'], ['#c4483e', 'Red'], ['#dfa0b2', 'Pink'], ['#8c3b5e', 'Plum'], ['#cbbfb0', 'Stone'], ['#6f4f3c', 'Brown']];
   let draft = null;   /* the form being filled in; sizes in cm, all the way round */
-  const newDraft = () => ({ id: null, kind: 'tee', cloth: 'jersey', ownCloth: false, color: '#5b8fd0', name: '', flat: true, many: false, of: 'cloth', size: '', vals: {}, text: '', asIs: false, said: {}, more: false, at: null, unsized: false, short: false, person: null,
+  const newDraft = () => ({ id: null, kind: 'tee', cloth: 'jersey', ownCloth: false, color: '#5b8fd0', name: '', flat: true, many: false, of: 'cloth', size: '', vals: {}, text: '', asIs: false, said: {}, more: false, at: null, short: false, person: null,
     link: '', site: '', reading: false, problem: null, shop: null, told: null, from: {}, mine: {}, words: '', sold: [], pics: [], sides: {}, side: 'front', photo: null, seen: null, cut: null, trial: null, newPhoto: false, looking: false, picked: false, factsOpen: false });
   const openForm = d => { draft = d; state.guide = null; state.comparing = false; render(); $('panel').scrollTop = 0; window.scrollTo(0, 0); };
   const endTrial = d => { if (!d) return; if (d.cut) WP.PHOTOS.delete(d.cut.id); WP.OWN = WP.OWN.filter(g => g.id !== TRIAL); d.cut = d.trial = null; };
@@ -806,14 +806,14 @@
   const boxScale = key => (state.unit === 'in' ? IN : 1) * (draft.flat && draft.of === 'cloth' && WP.PLACES[key].girth ? 2 : 1);
   const boxValue = (key, v) => v === undefined ? '' : String(Math.round(v / boxScale(key) * 100) / 100);
   function editOwn(g) {
-    const s = g.own, d = Object.assign(newDraft(), { id: s.id, kind: s.kind, cloth: s.cloth, ownCloth: true, color: s.color, name: s.name === WP.kind(s.kind).name ? '' : s.name, flat: !!s.flat, of: s.of, many: s.sizes.length > 1 || s.of === 'body', unsized: !!s.unsized, short: !!s.short, seen: s.seen || null, person: s.unsized || s.shop ? s.person : null, shop: s.shop || null, photo: s.photo || null });
+    const s = g.own, d = Object.assign(newDraft(), { id: s.id, kind: s.kind, cloth: s.cloth, ownCloth: true, color: s.color, name: s.name === WP.kind(s.kind).name ? '' : s.name, flat: !!s.flat, of: s.of, many: s.sizes.length !== 1 || s.of === 'body' || !!s.shop, short: !!s.short, seen: s.seen || null, person: s.unsized || s.shop ? s.person : null, shop: s.shop || null, photo: s.photo || null });
     d.mine.short = true;   /* settled when it was added */
     draft = d;
     if (s.photo) WP.photoSides(s.photo).then(sides => {
       if (draft !== d || d.newPhoto) return;
       Object.values(sides).forEach(x => { x.pic = { canvas: x.photo }; d.pics.push(x.pic); }); d.sides = sides; render();
     });
-    if (d.unsized) d.flat = false;
+    if (s.unsized) d.from.sizes = 'none';   /* kept from when clothes could be worn without */
     else if (d.many) {
       d.flat = false; d.asIs = true;   /* these numbers were checked when they were added */
       const keys = placesOf(s.kind).filter(k => s.sizes.some(r => r[k] !== undefined));
@@ -870,10 +870,9 @@
     const k = WP.kind(draft.kind), first = k.ask[0], need = WP.placeOf(draft.kind, first).name.toLowerCase();
     let rows, list = null;
     if (draft.reading) return toast('One moment, the page is still being read.');
-    if (draft.unsized) rows = [];
-    else if (draft.many) {
+    if (draft.many) {
       list = readList(); rows = (list ? list.rows : []).filter(r => r[first]);
-      if (!rows.length) return draft.text.trim() ? toast('No sizes found yet. The list needs a line for each size, with the ' + need + '.') : toast('First add the sizes.', 'Go on without', () => { if (draft) { draft.unsized = true; submitOwn(); } });
+      if (!rows.length) { askChart(); return toast(draft.text.trim() ? 'No sizes found yet. The list needs a line for each size, with the ' + need + '.' : 'This needs its size chart first.'); }
       if (openQuestion(list)) { const box = $('chartAsk'); box.scrollIntoView({ block: 'center' }); box.querySelector('button').focus({ preventScroll: true }); return toast('First answer the question about the list.'); }
     } else {
       if (!draft.vals[first]) { const box = $('c-' + first); if (box) box.focus(); return toast('First type the ' + need + '.'); }
@@ -882,7 +881,7 @@
     for (const r of rows) for (const key of Object.keys(r)) if (key !== 'size' && wrongSize(draft.kind, key, r[key])) return complain(key, r[key], r.size, !!list && list.other.includes(key));
     const some = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sides = sidesOf(draft), filmed = draft.newPhoto && Object.keys(sides).length > 0, made = filmed ? WP.makePhoto(draft.kind, sides) : null, photo = made ? 'ph_' + some() : draft.newPhoto ? null : draft.photo;
     if (filmed && !made) { $('photos').scrollIntoView({ block: 'start' }); return toast('The dots on the photo are too close together.'); }
-    const spec = { id: draft.id || 'own_' + some(), kind: draft.kind, cloth: draft.cloth, color: made ? made.colour : draft.color, name: draft.name, of: draft.many ? draft.of : 'cloth', flat: draft.flat, person: draft.person || state.presentation, sizes: rows, unsized: draft.unsized, short: draft.short, seen: draft.seen, photo, shop: draft.shop };
+    const spec = { id: draft.id || 'own_' + some(), kind: draft.kind, cloth: draft.cloth, color: made ? made.colour : draft.color, name: draft.name, of: draft.many ? draft.of : 'cloth', flat: draft.flat, person: draft.person || state.presentation, sizes: rows, short: draft.short, seen: draft.seen, photo, shop: draft.shop };
     if (made) WP.keepPhoto(photo, made, sides).then(ok => { if (!ok) toast('This browser cannot keep the photos, so they last until you close the page.'); });
     const old = draft.id && wornAs(draft.id), g = shelve(spec);
     if (!g) return toast('These sizes could not be used. Please check them.');
@@ -891,6 +890,22 @@
     state.sel = g.id; state.cmpSizes = []; if (state.fit === 'tape') state.fit = 'dressed';
     closeForm();
   }
+  /* A moment after typing stops: numbers that cannot be right are read again, in inch or cm and flat or round. */
+  let typing = 0;
+  function typed(d) {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      const area = draft === d && $('chartText'), was = state.unit + d.flat;
+      if (!area) return;
+      if (!draftRows(d)) readUnits();
+      if (was === state.unit + d.flat) return peek();
+      const on = document.activeElement === area, at = area.selectionStart;
+      render();
+      if (on) { $('chartText').focus({ preventScroll: true }); $('chartText').setSelectionRange(at, at); }
+    }, 700);
+  }
+  /* Takes the person to the place where the size chart goes. */
+  function askChart() { const box = $('chartText'); if (!box) return; box.scrollIntoView({ block: 'center' }); box.focus({ preventScroll: true }); }
   function sketchOf(kind) {
     const s = WP.sketch(kind), t = document.createElement('template');   /* fixed drawings only */
     t.innerHTML = '<svg viewBox="0 0 120 142" class="sketch" aria-hidden="true"><path class="cloth" d="' + s.outline + '"/>' + placesOf(kind).filter(k => s.lines[k]).map(k => {
@@ -930,10 +945,10 @@
     show();
     const usual = state.presentation === 'female' ? k.f : k.m;
     const example = [['Size'].concat(k.ask.map(key => WP.placeOf(draft.kind, key).name))].concat(['S', 'M', 'L'].map((size, i) => [size].concat(k.ask.map(key => Math.round((usual[key] + (i - 1) * (k.step[key] || 0)) / boxScale(key))))));
-    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => { draft.text = e.target.value.slice(0, 8000); draft.said = {}; show(); },
+    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => { draft.text = e.target.value.slice(0, 8000); draft.said = {}; show(); typed(draft); },
       onpaste: () => setTimeout(() => { draft.text = area.value.slice(0, 8000); draft.asIs = false; draft.said = {}; readUnits(); render(); }, 0) });
     area.value = draft.text;
-    return [h('p', { class: 'mute' }, 'Copy the size table from the shop’s page and paste it here, or type it.'), area, seen];
+    return [h('p', { class: 'mute' }, 'Copy the size chart from the shop’s page and paste it here. Is it a picture? Then type it. The line of your own size is enough.'), area, seen];
   }
   /* ---------- Clothes from a shop: its link, its words and its photos ---------- */
   const PROBLEMS = {
@@ -957,6 +972,7 @@
     if (d.reading) return;
     if (document.activeElement) document.activeElement.blur();
     Object.assign(d, { reading: true, problem: null, shop: null, pics: d.pics.filter(p => !p.url), site: WP.siteName(found.site), words: '' });
+    if (d.from.sizes === 'shop') { d.text = ''; d.from.sizes = null; }   /* the last shop's chart is not for this one */
     dropPhotos(d); render();
     const got = await askShop(found.link);
     if (draft !== d) return;   /* the form was closed meanwhile */
@@ -966,6 +982,7 @@
       d.problem = got.problem;
       const told = WP.readProduct({ link: found.link, words: found.words });
       takeIn(told, 'link'); d.shop = { link: found.link, brand: told.brand, price: '', title: told.title, facts: [] };
+      d.many = true; if (!d.text.trim()) d.from.sizes = 'none';
       render();
       return pickPhotos(d);   /* photos of the person's own may be left */
     }
@@ -974,7 +991,7 @@
     d.site = WP.siteName(got.site); const order = [...'2XS XXS XS S M L XL XXL 2XL 3XL XXXL 4XL 5XL 6XL'.split(' ')], rank = s => { const i = order.indexOf(String(s).toUpperCase()); return i < 0 ? parseFloat(s) || 99 : i; };
     d.sold = (got.sizes || []).slice().sort((a, b) => rank(a) - rank(b));
     takeIn(told, 'shop');
-    if (!takeCharts(got.charts || [])) { d.many = true; d.unsized = false; d.text = ''; d.from.sizes = 'none'; }
+    if (!takeCharts(got.charts || [])) { d.many = true; d.text = ''; d.from.sizes = 'none'; }
     d.pics = d.pics.concat((got.photos || []).map(p => ({ url: p.url, alt: p.alt })));
     render();
     pickPhotos(d);
@@ -1000,7 +1017,7 @@
       if (!best || score > best.score) best = { text, score };
     });
     if (!best) return false;
-    Object.assign(draft, { many: true, unsized: false, of: 'cloth', text: best.text.slice(0, 8000), asIs: false, said: {} }); draft.from.sizes = 'shop';
+    Object.assign(draft, { many: true, of: 'cloth', text: best.text.slice(0, 8000), asIs: false, said: {} }); draft.from.sizes = 'shop';
     readUnits();
     return true;
   }
@@ -1010,7 +1027,7 @@
     const told = WP.readProduct({ link: d.shop.link, text });
     takeIn(told, 'shop'); Object.assign(d.shop, { brand: d.shop.brand || told.brand, title: told.title || d.shop.title, facts: told.details });
     const sized = takeCharts([text]);
-    render(); toast(sized ? 'Done. The sizes were found as well.' : 'Done. Now check what was filled in.');
+    render(); toast(sized ? 'Done. The sizes were found as well.' : draft.text.trim() ? 'Done. Now check what was filled in.' : 'Done. Now add the size chart.');
   }
   /* Where a value came from, next to its question. */
   function mark(key) {
@@ -1113,10 +1130,12 @@
       if (stage && !waiting(state.presentation)) {
         const pres = state.presentation, t = WP.template(pres === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = WP.onFigure(t, t.defaults);
         const look = { id: TRIAL, kind: d.kind, cloth: d.cloth, color: made.colour, short: d.short, seen: d.seen, person: d.person || pres, photo: id }, rows = draftRows(d);
-        const free = WP.makeGarment(Object.assign({ unsized: true, sizes: [] }, look)), g = rows && register(Object.assign({ of: d.many ? d.of : 'cloth', sizes: rows }, look)) || register(free.own);
+        /* the small picture only checks the dots, in the usual size; the big figure waits for the real sizes */
+        const free = WP.makeGarment(Object.assign({ unsized: true, sizes: [] }, look)), g = rows && register(Object.assign({ of: d.many ? d.of : 'cloth', sizes: rows }, look));
         src = stage.itemShot(WP.buildGarment(free, WP.recommendSize(free, t.defaults, pres).best.size, m, pres, { strain: false }), side === 'back' ? Math.PI : 0, 0);
         /* on a phone the form takes the place of the big figure */
-        if ($('stage').offsetParent) {
+        if (!g) { if (d.trial) { d.trial = null; update3d(); } }
+        else if ($('stage').offsetParent) {
           const rec = WP.recommendSize(g, state.meas, pres, state.pref), old = d.id && wornAs(d.id);
           d.trial = { photo: id, slot: g.slot, id: g.id, size: old && g.sizes[pres][old.size] ? old.size : (rec.best || rec.all[rec.all.length - 1]).size };
           update3d();
@@ -1127,7 +1146,6 @@
   }
   /* The sizes typed so far, or null when there are none that could be used yet. */
   function draftRows(d) {
-    if (d.unsized) return null;
     const first = WP.kind(d.kind).ask[0], list = d.many ? readList() : null, rows = (d.many ? list ? list.rows : [] : [Object.assign({ size: d.size.trim() || ONE }, d.vals)]).filter(r => r[first]);
     return rows.length && rows.every(r => Object.keys(r).every(key => key === 'size' || !wrongSize(d.kind, key, r[key]))) ? rows : null;
   }
@@ -1175,12 +1193,15 @@
       h('div', { role: 'status', id: 'shopSaid' },
         d.reading ? h('p', { class: 'mute busy' }, 'Reading the page of ' + d.site + '…')
           : d.problem ? [h('div', { class: 'note asks', id: 'shopProblem' }, h('b', {}, PROBLEMS[d.problem](d.site)), AGAIN.includes(d.problem) ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: readShop }, 'Try again')) : null,
-            ['address', 'nothing'].includes(d.problem) ? null : [h('p', {}, 'You can still add it:'), h('ol', {}, h('li', {}, 'Save the photos from the shop, or take screenshots. Add them below.'), h('li', {}, 'Copy the words about it from the shop, and paste them here.'), h('li', {}, 'Check the rest, and add the sizes.')),
+            ['address', 'nothing'].includes(d.problem) ? null : [h('p', {}, 'You can still add it:'), h('ol', {}, h('li', {}, 'Save the photos from the shop, or take screenshots. Add them below.'), h('li', {}, 'Copy the words about it from the shop, and paste them here.'), h('li', {}, 'Check the rest, and add the size chart. It is needed.')),
               h('textarea', { id: 'shopWords', rows: 4, class: 'words', 'aria-label': 'Words from the shop', placeholder: 'Name, cloth, colour, size table…', value: d.words, oninput: e => { d.words = e.target.value.slice(0, 20000); }, onpaste: e => { const box = e.target; setTimeout(() => { if (draft !== d) return; d.words = box.value.slice(0, 20000); useWords(); }, 0); } }),
               h('div', { class: 'row' }, h('button', { type: 'button', id: 'useWords', onclick: useWords }, 'Use these words'))])]
-          : s ? shopCard(s) : h('p', { class: 'mute' }, 'Shirts, dresses, trousers and more. Only the link is sent, never your sizes.')),
+          : s ? [shopCard(s), noChart()] : h('p', { class: 'mute' }, 'Shirts, dresses, trousers and more. Only the link is sent, never your sizes.')),
       warn && !d.reading ? h('div', { class: 'note', id: 'shopWarn' }, warn) : null);
   }
+  /* Nothing goes on the figure without its size chart, and the form says so at once. */
+  const noChart = () => !draft.many || draft.from.sizes !== 'none' || draft.text.trim() ? null : h('div', { class: 'note asks', id: 'noChart' }, h('b', {}, 'No size chart was found.'),
+    h('p', {}, 'Clothes go on by their size chart, so this cannot be put on without one. Look for “Size chart” in the shop.' + (draft.sold.length ? ' It sells ' + listed(draft.sold.slice(0, 12)) + '.' : '')), h('div', { class: 'row' }, h('button', { type: 'button', id: 'toChart', onclick: askChart }, 'Add the size chart')));
   function shopCard(s) {
     return h('div', { class: 'found', id: 'found' }, h('b', {}, s.title || s.brand), h('p', { class: 'mute' }, [s.brand, s.price].filter(Boolean).join(', ') + (s.link ? ' ' : ''), s.link ? h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, 'See in shop') : null),
       s.facts && s.facts.length ? h('details', { class: 'more', id: 'shopFacts', open: draft.factsOpen, ontoggle: e => { if (draft) draft.factsOpen = e.target.open; } }, h('summary', {}, 'What the shop says'), h('dl', {}, s.facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))) : null);
@@ -1190,26 +1211,26 @@
   const sleeveAsk = () => ['shirt', 'kurta', 'sweater'].includes(draft.kind) && !(draftRows(draft) || []).some(r => r.sleeve !== undefined);
   function addForm() {
     const k = WP.kind(draft.kind), c = WP.cloth(draft.cloth), known_ = !!draft.id;
-    const pick = kind => { draft.mine.kind = true; setKind(kind); render(); }, count = draft.unsized ? 'none' : draft.many ? 'many' : 'one', filmed = Object.keys(sidesOf(draft)).length > 0 || (!!draft.photo && !draft.newPhoto);
+    const pick = kind => { draft.mine.kind = true; setKind(kind); render(); }, filmed = Object.keys(sidesOf(draft)).length > 0 || (!!draft.photo && !draft.newPhoto);
     const head = (text, key) => h('div', { class: 'askhead' }, h('h3', {}, text), mark(key));
     const words = h('p', { class: 'mute', id: 'clothWords' }, WP.clothWords(c));
     const swatches = h('div', { class: 'swatches' }, DYES.map(([v, name]) => h('button', { type: 'button', style: 'background:' + v, 'data-look': 'dye' + v, 'aria-label': name, title: name, 'aria-pressed': String(draft.color === v), onclick: () => { draft.color = v; draft.mine.color = true; render(); } })),
       h('label', { class: 'dye' + (DYES.some(d => d[0] === draft.color) ? '' : ' on'), title: 'Another colour' }, h('input', { type: 'color', id: 'dyeAny', value: draft.color, 'aria-label': 'Another colour', onchange: e => { draft.color = e.target.value; draft.mine.color = true; render(); } })));
-    const flat = draft.unsized || draft.many && draft.of === 'body' ? null : h('div', { class: 'ask' }, h('h3', {}, 'How were they measured?'), seg('How were they measured?', [['flat', 'Lying flat'], ['round', 'All the way round']], draft.flat ? 'flat' : 'round', v => { turnFlat(v === 'flat'); render(); }));
+    const flat = draft.many && draft.of === 'body' ? null : h('div', { class: 'ask' }, h('h3', {}, 'How were they measured?'), seg('How were they measured?', [['flat', 'Lying flat'], ['round', 'All the way round']], draft.flat ? 'flat' : 'round', v => { turnFlat(v === 'flat'); render(); }));
     return [h('button', { type: 'button', class: 'link backlink', id: 'addBack', onclick: closeForm }, icon('back'), h('span', {}, 'Back to clothes')),
       h('form', { id: 'addForm', novalidate: true, onsubmit: e => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); submitOwn(); } },
         h('h2', {}, known_ ? 'Change your clothes' : 'Add your own clothes'),
-        known_ ? draft.shop ? shopCard(draft.shop) : null : shopBox(), photosBox(),
+        known_ ? [draft.shop ? shopCard(draft.shop) : null, noChart()] : shopBox(), photosBox(),
         h('div', { class: 'ask' }, head('What is it?', 'kind'), draft.told && !draft.mine.kind && draft.from.kind !== 'guess' ? h('div', { class: 'chosen', id: 'kindSaid' }, icon(ICONS[k.id] ? k.id : 'oxford'), h('b', {}, k.name), h('button', { type: 'button', id: 'kindChange', onclick: () => { draft.mine.kind = true; render(); } }, 'Change')) : h('div', { class: 'kinds', role: 'group', 'aria-label': 'What is it?' }, WP.KINDS.map(x => h('button', { type: 'button', 'data-kind': x.id, 'aria-pressed': String(x.id === draft.kind), onclick: () => pick(x.id) }, icon(ICONS[x.id] ? x.id : 'oxford'), h('span', {}, x.name))))),
         sleeveAsk() ? h('div', { class: 'ask', id: 'sleeveAsk' }, head('Sleeves', 'short'), seg('Sleeves', [['long', 'Long'], ['short', 'Short']], draft.short ? 'short' : 'long', v => { draft.short = v === 'short'; draft.mine.short = true; render(); })) : null,
         h('div', { class: 'ask' }, h('div', { class: 'askhead' }, h('label', { for: 'clothPick' }, h('h3', {}, 'What is it made of?')), mark('cloth')), h('select', { id: 'clothPick', onchange: e => { draft.cloth = e.target.value; draft.ownCloth = draft.mine.cloth = true; document.querySelectorAll('[data-mark=cloth]').forEach(x => x.remove()); words.textContent = WP.clothWords(WP.cloth(draft.cloth)); } }, WP.CLOTHS.map(x => h('option', { value: x.id, selected: x.id === draft.cloth }, x.name))), words),
-        h('div', { class: 'ask' }, head('What sizes do you have?', draft.from.sizes === 'shop' ? 'sizes' : ''), seg('What sizes do you have?', [['one', 'One item'], ['many', 'A size chart'], ['none', 'I don’t know']], count, v => { draft.many = v === 'many'; draft.unsized = v === 'none'; render(); }),
-          draft.from.sizes === 'none' && draft.many && !draft.unsized && !draft.text.trim() ? h('div', { class: 'note', id: 'noChart' }, h('b', {}, 'No size table was found on the page.'), ' Look for “Size chart” in the shop, and paste it below.' + (draft.sold.length ? ' The shop sells ' + listed(draft.sold.slice(0, 12)) + '.' : '')) : null,
-          draft.unsized ? h('p', { class: 'mute', id: 'freeWords' }, 'It is drawn in the usual size for your body. Nobody can say if it fits until you add its sizes.') : null),
-        draft.unsized ? null : unitChoice(),
-        draft.many && !draft.unsized ? h('div', { class: 'ask' }, h('h3', {}, 'The numbers are the size of'), seg('The numbers are the size of', [['cloth', 'The clothes'], ['body', 'The person']], draft.of, v => { draft.of = v; render(); })) : null,
-        draft.unsized ? null : [flat, draft.many ? chartBox() : sizeBoxes()],
-        draft.many || draft.unsized ? null : h('label', { class: 'ask' }, h('h3', {}, 'Size on the label (you can skip this)'), h('input', { type: 'text', id: 'c-label', maxlength: WP.LONGEST_SIZE, placeholder: 'M', value: draft.size, oninput: e => { draft.size = e.target.value; } })),
+        /* something from a shop has a size chart; something at home can be measured */
+        draft.shop ? h('div', { class: 'ask', id: 'chartHead' }, head('Size chart', draft.from.sizes === 'shop' ? 'sizes' : ''), draft.from.sizes === 'none' && !draft.text.trim() ? h('p', { class: 'mute' }, 'Needed, or it cannot be put on.') : null)
+          : h('div', { class: 'ask' }, h('h3', {}, 'What sizes do you have?'), seg('What sizes do you have?', [['one', 'One item'], ['many', 'A size chart']], draft.many ? 'many' : 'one', v => { draft.many = v === 'many'; render(); })),
+        unitChoice(),
+        draft.many ? h('div', { class: 'ask' }, h('h3', {}, 'The numbers are the size of'), seg('The numbers are the size of', [['cloth', 'The clothes'], ['body', 'The person']], draft.of, v => { draft.of = v; render(); })) : null,
+        flat, draft.many ? chartBox() : sizeBoxes(),
+        draft.many ? null : h('label', { class: 'ask' }, h('h3', {}, 'Size on the label (you can skip this)'), h('input', { type: 'text', id: 'c-label', maxlength: WP.LONGEST_SIZE, placeholder: 'M', value: draft.size, oninput: e => { draft.size = e.target.value; } })),
         h('div', { class: 'ask' }, head('Colour', filmed ? '' : 'color'), filmed ? h('p', { class: 'mute', id: 'photoColour' }, 'The colour comes from the photo.') : swatches),
         h('label', { class: 'ask' }, h('h3', {}, 'Name (you can skip this)'), h('input', { type: 'text', id: 'c-name', maxlength: 24, placeholder: k.name, value: draft.name, oninput: e => { draft.name = e.target.value; draft.mine.name = true; } })),
         h('button', { type: 'submit', class: 'primary big', id: 'addSave' }, known_ ? 'Save the changes' : 'Put it on'),
@@ -1231,22 +1252,22 @@
     const extra = WP.accessory(item.id), w = extra ? null : wornAs(item.id), on = extra ? state.extras.includes(item.id) : !!w;
     const rec = extra ? null : WP.recommendSize(item, state.meas, state.presentation, state.pref);
     const r = w ? fitOf(w) : null;
-    const free = item.unsized, only = rec && (free ? { size: ONE, worst: 'unknown' } : rec.all.length === 1 ? rec.all[0] : null), shop = item.own && item.own.shop;   /* a single item, not a range of sizes */
+    const free = item.unsized, only = rec && (free ? { size: ONE, worst: 'unknown' } : rec.all.length === 1 ? rec.all[0] : null), change = item.own && (() => { editOwn(item); if (free) askChart(); }), shop = item.own && item.own.shop;   /* a single item, not a range of sizes */
     const at = r && where(r), said = r ? pill(r.worst, at.main) : only ? pill(only.worst) : h('span', { class: 'badge' }, extra ? on ? 'Wearing' : 'One size' : rec.best ? 'Best size ' + rec.best.size : 'No size fits you');
     const unsure = item.own && !free ? Object.keys(item.ease).filter(z => item.guessed.includes(z) && z !== 'bicep').map(z => ZONE[z]) : [];
-    const why = free ? 'Add its sizes to see if it fits.' : r ? at.rest.concat(rec.best && rec.best.size === w.size ? [] : advice(w)).join(' ') : '';
+    const why = free ? 'It can go on when its size chart is added.' : r ? at.rest.concat(rec.best && rec.best.size === w.size ? [] : advice(w)).join(' ') : '';
     return h('div', { class: 'tile' + (on ? ' on' : ''), 'data-tile': item.id },
       h('div', { class: 'top' },
         h('button', { type: 'button', class: 'pickcard item', 'data-item': item.id, 'aria-pressed': String(on), 'aria-label': item.name, onclick: () => toggle(item.id) },
           h('span', { class: 'pic' }, picture(item.id)), on ? icon('tick', 'tick') : null),
         h('div', { class: 'info' },
           h('div', { class: 'name' }, h('b', {}, item.name),
-            h('button', { type: 'button', class: on ? 'wear quiet' : 'wear', 'data-wear': item.id, 'aria-label': (on ? 'Take off ' : 'Try on ') + item.name, onclick: () => toggle(item.id) }, on ? 'Take off' : 'Try on')),
+            h('button', { type: 'button', class: on ? 'wear quiet' : 'wear', 'data-wear': item.id, 'aria-label': (on ? 'Take off ' : free ? 'Add sizes of ' : 'Try on ') + item.name, onclick: () => toggle(item.id) }, on ? 'Take off' : free ? 'Add sizes' : 'Try on')),
           said,
           why ? h('p', { class: 'why' }, why) : null,
           unsure.length ? h('p', { class: 'why mute' }, 'Not checked: ' + listed(unsure) + '.') : null,
           shop ? h('p', { class: 'why mute shopline' }, [shop.brand, shop.price].filter(Boolean).join(', '), shop.link ? h('a', { href: shop.link, target: '_blank', rel: 'noopener noreferrer', 'data-shop': item.id, 'aria-label': 'See ' + item.name + ' in the shop' }, 'See in shop') : null) : null,
-          item.own ? h('div', { class: 'made' }, h('small', {}, WP.cloth(item.cloth).name + (only && only.size !== ONE ? ', size ' + only.size : '')), h('button', { type: 'button', class: 'link', 'data-change': item.id, 'aria-label': 'Change ' + item.name, onclick: () => editOwn(item) }, 'Change')) : null)),
+          item.own ? h('div', { class: 'made' }, h('small', {}, WP.cloth(item.cloth).name + (only && only.size !== ONE ? ', size ' + only.size : '')), h('button', { type: 'button', class: 'link', 'data-change': item.id, 'aria-label': 'Change ' + item.name, onclick: change }, 'Change')) : null)),
       rec && !only ? sizePicker(item, rec, w) : null);
   }
   function clothesStep() {
@@ -1326,7 +1347,7 @@
     const best = rec.best && rec.best.size === w.size;
     return h('li', { class: 'worn', 'data-worn': g.id },
       h('div', { class: 'line' }, h('span', { class: 'pic' }, picture(g.id)),
-        h('div', { class: 'who' }, h('b', {}, g.name), h('span', { class: 'row' }, g.unsized ? null : h('small', { 'data-chosen': w.size, class: best && hasSizes(w) ? 'best' : null, title: best && hasSizes(w) ? 'Your best size' : null }, sizeWord(w.size)), pill(fitOf(w).worst))),
+        h('div', { class: 'who' }, h('b', {}, g.name), h('span', { class: 'row' }, h('small', { 'data-chosen': w.size, class: best && hasSizes(w) ? 'best' : null, title: best && hasSizes(w) ? 'Your best size' : null }, sizeWord(w.size)), pill(fitOf(w).worst))),
         offButton(g)));
   }
   const extraRow = a => h('li', { class: 'worn', 'data-worn': a.id },
@@ -1632,7 +1653,7 @@
       const d = JSON.parse(localStorage.getItem(VISIT)), t = d && WP.TEMPLATES.find(x => x.code === d.code);
       if (!t || !Object.keys(t.defaults).every(k => isFinite(d.meas[k]) && d.meas[k] !== null)) return null;
       const out = { code: d.code, worn: {}, extras: (Array.isArray(d.extras) ? d.extras : []).filter(id => WP.accessory(id)), look: storedLook({ humanoid_template_id: d.code, appearance_configuration: d.look }) };
-      known(Object.values(d.worn || {}), t.presentation).forEach(w => { out.worn[WP.garment(w.id).slot] = { id: w.id, size: w.size }; });
+      known(Object.values(d.worn || {}), t.presentation).filter(w => !needsChart(w.id)).forEach(w => { out.worn[WP.garment(w.id).slot] = { id: w.id, size: w.size }; });
       out.given = Object.fromEntries(Object.entries(d.given || {}).filter(([k, v]) => WP.measure(k) && isFinite(v) && v !== null));
       out.meas = Object.fromEntries(Object.keys(t.defaults).map(k => [k, d.meas[k]]));
       out.step = d.step; out.mine = !!d.mine; out.guessed = !!d.guessed; out.unit = d.unit === 'cm' ? 'cm' : 'in'; out.pref = PREFS.some(p => p[0] === d.pref) ? d.pref : 'regular';
@@ -1644,7 +1665,7 @@
     if (data && data.code && WP.template(data.code)) {
       selectTemplate(data.code);
       KEEP.forEach(k => { if (data[k] !== undefined) state[k] = data[k]; });
-      Object.keys(state.worn).forEach(slot => { if (!WP.garment(state.worn[slot].id)) delete state.worn[slot]; });
+      Object.keys(state.worn).forEach(slot => { if (!WP.garment(state.worn[slot].id) || needsChart(state.worn[slot].id)) delete state.worn[slot]; });
       if (!FITS.some(f => f[0] === state.fit)) state.fit = 'dressed';
       if (state.step !== 1) state.step = 2;
       /* A figure nobody has resized follows its template, also when the template has changed since. */
