@@ -957,7 +957,7 @@
     if (d.reading) return;
     if (document.activeElement) document.activeElement.blur();
     Object.assign(d, { reading: true, problem: null, shop: null, pics: d.pics.filter(p => !p.url), site: WP.siteName(found.site), words: '' });
-    render();
+    dropPhotos(d); render();
     const got = await askShop(found.link);
     if (draft !== d) return;   /* the form was closed meanwhile */
     d.reading = false;
@@ -966,7 +966,8 @@
       d.problem = got.problem;
       const told = WP.readProduct({ link: found.link, words: found.words });
       takeIn(told, 'link'); d.shop = { link: found.link, brand: told.brand, price: '', title: told.title, facts: [] };
-      return render();
+      render();
+      return pickPhotos(d);   /* photos of the person's own may be left */
     }
     const told = WP.readProduct(got), facts = [['Made of', got.material], ['Colour', got.colour]].concat(got.details || []).filter(f => f[1]);
     d.shop = { link: got.link, brand: told.brand || got.shop, price: WP.priceWords(got.price), title: told.title, facts: facts.filter((f, i) => facts.findIndex(x => x[0].toLowerCase() === f[0].toLowerCase()) === i) };
@@ -994,7 +995,8 @@
     texts.forEach(text => {
       const got = WP.readChart(text, draft.kind, state.unit), n = got ? got.rows.filter(r => r[first]).length : 0;
       if (!n) return;
-      const score = n - (WP.fromChart(got, draft.kind, state.presentation, { unit: WP.guessUnit(got, draft.kind, state.unit), flat: true, of: 'cloth' }).person ? 0.5 : 0);   /* the size of the clothes says more than the size of the person */
+      /* the size of the clothes says more than the size of the person, which is often written as "81-86" */
+      const score = n - (WP.fromChart(got, draft.kind, state.presentation, { unit: WP.guessUnit(got, draft.kind, state.unit), flat: true, of: 'cloth' }).person ? 0.5 : 0) - (got.ranges ? 0.5 : 0);
       if (!best || score > best.score) best = { text, score };
     });
     if (!best) return false;
@@ -1039,17 +1041,24 @@
     if (all.length || !d.id) d.seen = all.length;
     if (!d.mine.short && !(d.told && (d.told.short || d.told.full)) && worn.short !== null) { d.short = worn.short; d.from.short = 'guess'; }
   }
+  /* Another link is read: what the photos of the last shop put on the figure goes with them. */
+  function dropPhotos(d) {
+    Object.keys(d.sides).forEach(s => { const p = d.sides[s].pic; if (p && !d.pics.includes(p)) { delete d.sides[s]; d.newPhoto = true; d.picked = false; d.side = 'front'; } });
+    learnCut(d);
+  }
   /* Looks through the first photos for a front and a back. The person sees what was picked, and can pick another. */
   async function pickPhotos(d) {
     if (d.sides.front || !d.pics.length) return;
-    d.looking = true; render();
-    const seen = [];
+    const run = d.looking = {}; render();
+    const seen = [], here = p => d.pics.includes(p);   /* not when another link was read meanwhile */
     for (const p of d.pics.slice(0, 8)) {
+      if (!here(p)) continue;
       try { const c = await openPic(p), dots = guessOn(d, c); p.about = about(dots); seen.push({ p, dots, like: dots.like || 0, back: !!dots.back }); } catch (e) { p.bad = true; }
       if (draft !== d) return;
       await new Promise(ok => setTimeout(ok));
     }
-    d.looking = false;
+    if (d.looking === run) d.looking = false;
+    seen.splice(0, seen.length, ...seen.filter(x => here(x.p)));
     if (!d.sides.front) {
       const best = list => list.map((x, i) => Object.assign({ score: x.like * 0.94 ** i }, x)).sort((a, b) => b.score - a.score)[0];
       const fronts = seen.filter(x => !x.back), front = best(fronts.length ? fronts : seen), back = fronts.length && WP.photoCovers(d.kind) && best(seen.filter(x => x.back && x.like > front.like * 0.6));   /* a close-up is no back */
@@ -1065,7 +1074,7 @@
     p.busy = true; render();
     try { await openPic(p); } catch (e) { p.bad = true; }
     p.busy = false;
-    if (draft !== d) return;
+    if (draft !== d || !d.pics.includes(p)) return;
     if (p.canvas) useFor(d, side, p); else toast('This photo could not be opened. Try another one.');
     render();
   }

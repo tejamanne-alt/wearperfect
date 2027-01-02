@@ -74,6 +74,8 @@ redirect checked again, the address looked up once and refused if it is private,
 capped. It reads robots.txt first and obeys it. NEVER work around a shop that refuses: no browser's name, no proxy, no
 copy from elsewhere. Its public name is `ProductLinkReader`; do not put the owner's or the app's name in it.
 
+`WP.mixOf` reads only what shows on the outside: lining, trims, pockets and filling are left out. Among several size tables the
+clothes' own wins over one of people (`takeCharts`). When another link is read, `dropPhotos` takes the last shop's photos off the figure.
 `WP.readProduct` says only what it found (`said`), and the form marks each answer with where it came from. Text from a
 shop is untrusted: it goes in with `textContent`. A garment record carries `shop`, `unsized`, `short` and `photo`, an id in
 IndexedDB. Unsized garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.

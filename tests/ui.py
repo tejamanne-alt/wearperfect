@@ -641,14 +641,15 @@ def drawn(top='#1f4d8a', dot=None, back=False, kind='png'):
     part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
     return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress(b''.join(rows))) + part(b'IEND', b'')
 
-async def shop(b, photos=False):
-    """Clothes from a product link, or only what the photos say and the same on a phone. The shop, its answers and its photos are made up."""
+async def shop(b, photos=False, links=False):
+    """Clothes from a product link, or only what the photos say and the same on a phone, or only one link after another. The shop, its answers and its photos are made up."""
     errors = []; asked = []
     front, back = drawn(dot='#f0d22c'), drawn(dot='#3fc05a', back=True)
     CDN = 'https://cdn.lumo-shop.com/'; CHART = 'Size\tChest (in)\tLength (in)\nS\t40\t27\nM\t42\t28\nL\t44\t29'
     full = {'link': 'https://www.lumo-shop.com/p/river-tee', 'site': 'lumo-shop.com', 'title': 'River <img src=x onerror="window.bad=1"> Tee', 'brand': 'Lumo', 'shop': 'Lumo', 'price': {'amount': 1299, 'coin': 'INR'}, 'colour': 'Blue', 'material': '100% Cotton', 'category': 'T-Shirts', 'person': 'male',
             'sizes': ['L', 'S', 'M'], 'about': '', 'details': [['Fit', 'Regular'], ['Wash', '<b>Cold</b>']], 'lines': [], 'photos': [{'url': CDN + 'front.png', 'alt': 'Front'}, {'url': CDN + 'back.png', 'alt': 'Back'}, {'url': CDN + 'gone.png', 'alt': ''}], 'charts': [CHART]}
-    answer = {'now': full, 'status': 200, 'type': 'application/json'}; may_answer = asyncio.Event(); may_answer.set()
+    answer = {'now': full, 'status': 200, 'type': 'application/json'}; may_answer = asyncio.Event(); may_answer.set(); slow = asyncio.Event()
+    other = drawn(top='#642837', dot='#3fc05a') if links else None   # the next item: a green square on its front
     async def start(w=1440, h=1000, **more):
         pg = await open_page(b, w, h, errors, claude=False, **more)
         async def api(r):
@@ -659,7 +660,8 @@ async def shop(b, photos=False):
         async def cdn(r):
             asked.append(r.request.url + ' ' + str(r.request.headers.get('referer')))
             if 'gone' in r.request.url: return await r.fulfill(status=404, body='')
-            await r.fulfill(body=back if 'back' in r.request.url else front, content_type='image/png', headers={'access-control-allow-origin': '*'})
+            if 'slow' in r.request.url: await slow.wait()
+            await r.fulfill(body=back if 'back' in r.request.url else other if 'other' in r.request.url else front, content_type='image/png', headers={'access-control-allow-origin': '*'})
         await pg.route('**/api/shop?**', api); await pg.route(CDN + '**', cdn)
         await pg.click('[data-step="2"]'); await pg.wait_for_timeout(700)
         return pg
@@ -710,6 +712,36 @@ async def shop(b, photos=False):
         check('phone: a finger moves the dot, not the page', abs(now['y'] - box['y'] - 40) < 4 and await pg.evaluate('scrollY') == top, str([box['y'], now['y'], top, await pg.evaluate('scrollY')]))
         await pg.tap('#addSave'); await wait(2000); check('phone: it is on', await count('.tile.on[data-tile^=own_]') == 1); await pg.screenshot(path=str(OUT / 'shop-phone-on.png')); await pg.close()
         odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with photos', not odd, str(odd[:3]))
+        return
+
+    if links:
+        # one link after another: nothing of the item before may stay on the figure
+        pic = lambda name: {'url': CDN + name + '.png', 'alt': name}
+        item = lambda title, photos, **more: dict(full, link='https://www.lumo-shop.com/p/' + title.lower().replace(' ', '-'), title=title, photos=[pic(x) for x in photos], **more)
+        async def read(it, ready='.dots', ms=2500):
+            answer.update(now=it, status=200); await pg.fill('#shopLink', it['link']); await pg.click('#readLink'); await pg.wait_for_function('t => (document.querySelector("#found b") || {}).textContent === t', arg=it['title'])
+            if ready: await pg.wait_for_selector(ready, timeout=30000)
+            await wait(ms)
+        worn = lambda: pg.evaluate("[...document.querySelectorAll('.shot[aria-pressed=true] img')].map(i => i.closest('button').getAttribute('aria-label').split(': ').pop())")
+        river, hill = item('River Tee', ['front', 'back']), item('Hill Tee', ['other'])
+        await click('#addOwn'); await read(river); a = (await seen('yellow'), await seen('green')); await click('#photos .seg [data-v=back]', 900)
+        await read(hill); c = (await seen('yellow'), await seen('green'))
+        check('a second link brings its own photo', a[0] > 60 and c[0] < 20 and c[1] > 60 and await worn() == ['other'] and await count('.shot[data-pic]') == 1, str([a, c, await worn()]))
+        await pg.screenshot(path=str(OUT / 'shop-second.png'))
+        await read(item('Lake Tee', []), None); c = (await seen('yellow'), await seen('green')); check('without photos, nothing of the item before stays', c[0] < 20 and c[1] < 20 and await count('.dots') == 0 and await count('#trialName') == 0, str(c))
+        await click('#addBack', 600); await click('#addOwn'); await read(item('Slow Tee', ['slow']), None, 600); await read(hill, None, 600); slow.set()
+        await pg.wait_for_selector('.dots', timeout=30000); await wait(3000); c = (await seen('yellow'), await seen('green'))
+        check('also when its photos were still on their way', c[0] < 20 and c[1] > 60 and await worn() == ['other'] and 'Looking' not in await T('#photos'), str([c, await worn()]))
+        # a photo the person added stays
+        await click('#addBack', 600); await click('#addOwn'); await pg.set_input_files('#addPhotos', [{'name': 'a.png', 'mimeType': 'image/png', 'buffer': front}]); await pg.wait_for_selector('.dots', timeout=30000); await wait(1500)
+        await read(hill); c = (await seen('yellow'), await seen('green')); check('a photo from the phone stays when a link is read', c[0] > 60 and c[1] < 20 and await count('.shot[data-pic]') == 2 and 'guess' in (await T('#photos')).lower(), str(c))
+        # a page with two size tables: the sizes of people, and the sizes of the clothes
+        BODY = 'Size\tTo fit chest (cm)\nS\t81-86\nM\t91-97\nL\t102-107'
+        for charts in ([BODY, CHART], [CHART, BODY]):
+            await click('#addBack', 600); await click('#addOwn'); await read(item('Two Tables Tee', [], charts=charts), '#chartSeen', 500)
+            check('the table of the clothes is taken, not that of people' + (', also when it comes first' if charts[0] is CHART else ''), 'M 42 28' in ' '.join((await T('#chartSeen')).split()), ' '.join((await T('#chartSeen')).split())[:120])
+        await click('#addBack', 600); await click('#addOwn'); await read(item('One Table Tee', [], charts=[BODY]), '#chartSeen', 500); check('a table of people alone is still used', 'M 94' in ' '.join((await T('#chartSeen')).split()), ' '.join((await T('#chartSeen')).split())[:120])
+        await pg.close(); odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with one link after another', not odd, str(odd[:3]))
         return
 
     # a shop that can be read, with a size table and photos
@@ -806,7 +838,7 @@ async def shop(b, photos=False):
     await pg.close()
     odd = [e for e in errors if 'Failed to load resource' not in e]; check('no errors with clothes from a shop', not odd, str(odd[:3]))
 
-PARTS = {'walk': walk, 'shop': shop, 'photos': lambda b: shop(b, True), 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
+PARTS = {'walk': walk, 'shop': shop, 'photos': lambda b: shop(b, True), 'links': lambda b: shop(b, links=True), 'staff': staff, 'yours': yours, 'web': web, 'own': own, 'charts': charts, 'memory': memory}
 PARTS.update({str(w): (lambda b, w=w, h=h: width(b, w, h)) for w, h in [(360, 640), (390, 800), (700, 900), (760, 900), (1100, 800)]})
 async def main():
     chosen = sys.argv[1:] or list(PARTS)

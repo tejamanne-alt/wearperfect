@@ -27,6 +27,10 @@ const two = 'Size\tChest\tLength\nS\t20.5" (52.0 cm)\t26" (66.0 cm)\nM\t21 1/2" 
 assert.deepStrictEqual(read(two, 'tee').rows[0], { size: 'S', chest: 52, length: 66 });
 assert.deepStrictEqual(WP.readChart(two, 'tee', 'cm').rows[1], { size: 'M', chest: 54.5, length: 68.5 });
 assert.deepStrictEqual(WP.readChart(two, 'tee', 'in').rows[1], { size: 'M', chest: 21.5, length: 27 });
+/* ranges are how the sizes of people are written; parts of an inch, and sizes such as 8-10, are none */
+const ranged = (text, kind) => WP.readChart(text, kind || 'tee').ranges;
+assert.strictEqual(ranged('Size\tChest\nS\t81-86\nM\t91 – 97'), true); assert.strictEqual(ranged('Size\tBust (in)\tWaist (in)\n8\t34 to 35\n10\t36 to 37', 'dress'), true);
+for (const t of ['Size\tChest\nS\t100\nM\t106', 'Size\tChest (in)\nS\t20-1/2\nM\t21-1/2', 'Size\tChest\tLength\n8-10\t96\t70\n12-14\t102\t72', 'Size\tChest\tWaist\tLength\nS\t100\t60-90\t70\nM\t106\t64-96\t72']) assert.strictEqual(ranged(t), false, t);
 assert.strictEqual(WP.readChart(two, 'tee', 'in').unit, 'in'); assert.strictEqual(WP.readChart(two, 'tee', 'cm').unit, 'cm');
 for (const cell of ['20.5 / 52', '20.5in/52cm', '52 cm (20.5 in)', '52.0cm / 20.5"', '20.5 (52)', '52 (20.5)', '20-21" (51-53 cm)']) { assert.strictEqual(first('Size\tChest\nM\t' + cell, 'tee', 'in').chest, 20.5, cell); assert.strictEqual(first('Size\tChest\nM\t' + cell, 'tee', 'cm').chest, 52, cell); }
 for (const unit of ['in', 'cm']) assert.deepStrictEqual(first('Size\tChest (in)\tChest (cm)\tLength (in)\tLength (cm)\nM\t20.5\t52\t26\t66', 'tee', unit), unit === 'in' ? { size: 'M', chest: 20.5, length: 26 } : { size: 'M', chest: 52, length: 66 });

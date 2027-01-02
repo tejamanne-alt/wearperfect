@@ -61,9 +61,20 @@
   const FIBRE = [['cotton', /cotton|khadi|cambric|poplin|chambray|corduroy|oxford|muslin|flannel/], ['linen', /linen|flax/], ['silk', /\bsilk|satin|charmeuse/], ['viscose', /viscose|rayon|modal|lyocell|tencel|bamboo|georgette|chiffon|crepe|liva\b/],
     ['leather', /leather|suede/], ['wool', /wool|cashmere|merino|mohair|alpaca|acrylic/], ['poly', /poly(?:ester|amide)?\b|nylon|microfib/], ['fleece', /fleece|sherpa/], ['denim', /denim/], ['elastane', /elastane|elasthan|spandex|lycra|stretch/]];
   const fibresIn = text => FIBRE.filter(f => f[1].test(text)).map(f => f[0]);
+  /* What shows on the outside. "Body: 51% Rayon / Inner: 100% Polyester": the lining, trims, pockets and filling are left out, up to
+     the next word for the main cloth. A word counts as a label only right before a number in per cent. Nothing left: the whole text. */
+  const WITHIN = 'inner|lining|liner|underlining|trims?|pockets?|filling|padding', MAIN = 'body|outer|shell|main|upper', BESIDE = 'fabric|material|layer|part|composition';
+  const LABEL = new RegExp('\\b(?:(?:' + [WITHIN, MAIN, BESIDE].join('|') + ')\\b[ /&]{0,3}){1,4}(?=\\s{0,3}(?:[:(–-]\\s{0,3}(?:[^\\s%:;,./]{1,20}\\s{1,3}){0,3}|(?:[a-z]{1,20}\\s{1,3})?)\\d{1,3}(?:\\.\\d+)?\\s?%)', 'g'), INSIDE = new RegExp('\\b(?:' + WITHIN + ')\\b');
+  const AFTER = /\d{1,3}(?:\.\d+)?\s?%\s?(?:[a-z]{1,20}[ -]){1,3}(?:lining|liner|underlining|filling|padding)\b(?!\s*(?::|\d|[a-z]+\s*\d))/g;   /* "100% Polyester lining" */
+  const outside = text => {
+    const low = String(text || '').toLowerCase(), labels = [...low.matchAll(LABEL)]; let rest = labels.length ? low.slice(0, labels[0].index) : low;
+    labels.forEach((m, i) => { if (!INSIDE.test(m[0])) rest += ' ' + low.slice(m.index, labels[i + 1] ? labels[i + 1].index : low.length); });
+    rest = rest.replace(AFTER, ' ');
+    return /\d\s?%/.test(rest) ? rest : low;
+  };
   /* "80% Cotton 15% Poly 5% Lycra", or "Cotton 80%, Polyester 20%" */
   WP.mixOf = function (text) {
-    const low = String(text || '').toLowerCase(), out = {}, take = (n, word) => { const f = fibresIn(word)[0]; if (f && n > 0 && n <= 100 && out[f] === undefined) out[f] = n; };
+    const low = outside(text), out = {}, take = (n, word) => { const f = fibresIn(word)[0]; if (f && n > 0 && n <= 100 && out[f] === undefined) out[f] = n; };
     /* "85% Brand Viscose, 15% recycled nylon": brand words may stand in between, so the whole piece up to the next number counts */
     const after = () => [...low.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%\s*([^%,;/&+\n.:()\d]{2,70})/g)].forEach(m => take(+m[1], m[2].split(/\s(?:and|with)\s/)[0])), before = () => [...low.matchAll(/\b([a-z]+)\s*[:(-]?\s*(\d{1,3}(?:\.\d+)?)\s*%/g)].forEach(m => take(+m[2], m[1]));
     /* "Cotton 60% Polyester 40%" has the name first */
@@ -73,7 +84,7 @@
   };
   /* The cloth from the list in clothes.js that hangs and stretches most like it, or null when nothing is said. */
   WP.clothFrom = function (text, kind, title) {
-    const low = String(text || '').toLowerCase(), all = (low + ' ' + String(title || '').toLowerCase()), mix = WP.mixOf(low), parts = Object.keys(mix).filter(f => f !== 'elastane').sort((a, b) => mix[b] - mix[a]), said = parts.length ? parts : fibresIn(low).filter(f => f !== 'elastane');
+    const low = outside(text), all = (low + ' ' + String(title || '').toLowerCase()), mix = WP.mixOf(low), parts = Object.keys(mix).filter(f => f !== 'elastane').sort((a, b) => mix[b] - mix[a]), said = parts.length ? parts : fibresIn(low).filter(f => f !== 'elastane');
     const give = mix.elastane !== undefined ? mix.elastane : /elastane|spandex|lycra|stretch/.test(all) ? 2 : 0, top = ['tee', 'longtee', 'vest'].includes(kind), main = said[0];
     if (/\bdenim\b/.test(all) || kind === 'jeans') return !main && !/denim/.test(all) && !give ? null : give > 0 ? 'sdenim' : 'denim';
     if (!main) return /\b(dri|dry)[\s-]?fit|activewear|sportswear/.test(all) ? 'sport' : null;

@@ -229,7 +229,7 @@
       if (last && /^\s*(?:-|–|—|to)\s*$/.test(t.slice(end, m.index))) { last.all.push(v); last.unit = last.unit || unit; } else out.push({ all: [v], unit });
       find.lastIndex = end = stop;
     }
-    return out.map(x => ({ unit: x.unit, v: x.all.reduce((a, b) => a + b, 0) / x.all.length }));
+    return out.map(x => ({ unit: x.unit, range: x.all.length > 1, v: x.all.reduce((a, b) => a + b, 0) / x.all.length }));
   }
   /* The same length twice, in inches and in centimetres: 20.5" (52.0 cm), or 20.5 / 52. */
   const twice = list => {
@@ -307,7 +307,8 @@
   /* Takes a chart pasted from a shop page or a spreadsheet. Sizes may run down or across. `chosen` is the unit the person
      picked; it decides which number is taken when the chart gives both.
      Returns the numbers as written, or null: { unit, rows: [{ size, chest, ... }], says: { waist: { way, neck, seam } }, trio,
-     lost: sizes whose name is there twice with other numbers, when no second name tells them apart } */
+     lost: sizes whose name is there twice with other numbers, when no second name tells them apart,
+     ranges: most numbers are written as "81-86", as for the sizes of people } */
   WP.readChart = function (text, kindId, chosen) {
     const t = String(text || '').toLowerCase().replace(/\r/g, '').replace(/\u00a0/g, ' ').slice(0, 8000), want = chosen === 'in' ? 'in' : 'cm', kind_ = WP.kind(kindId);
     /* an empty first cell stays, unless every line starts with one */
@@ -355,7 +356,7 @@
     const cm = CM.test(all), inch = INCH.test(all) || (!cm && (/\bin\b/.test(all) || body.some(r => r.slice(1).some(c => /[¼-¾⅛-⅞]|\d[\s-]+\d{1,2}\s*[/⁄]\s*(2|4|8|16|32)(?!\d)/.test(c)))));   /* nobody writes 3/8 of a centimetre */
     /* chest, waist and hips by those very names, also when this kind of clothing has no use for one of them */
     const three = ['chest', 'waist', 'hip'].map(z => { const list = plainest('_' + z); return [z, list.length ? middle(kept.map(r => valueIn(r, list)).filter(Boolean)) : 0]; });
-    return { unit: both ? want : cm && inch ? null : cm ? 'cm' : inch ? 'in' : null, rows: rows.slice(0, MOST), lost,
+    return { unit: both ? want : cm && inch ? null : cm ? 'cm' : inch ? 'in' : null, rows: rows.slice(0, MOST), lost, ranges: cells.filter(x => x.some(v => v.range)).length > cells.length / 2,
       says: Object.fromEntries(used.map(([z, list]) => [z, { way: list[0].h.way, neck: list[0].h.neck, seam: list[0].h.seam }])), trio: three.every(x => x[1]) ? Object.fromEntries(three) : null };
   };
 
