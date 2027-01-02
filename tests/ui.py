@@ -560,6 +560,28 @@ async def charts(b):
     check('a size smaller than the one before is asked about', 'Size XS is smaller than size XXS (waist)' in await T('#chartAsk'), await T('#chartSeen'))
     check('flat and round in one chart is noticed and said', 'Hips and bottom edge were read as all the way round' in await T('#chartNotes'), await T('#chartNotes'))
     await click('#chartAsk button'); await click('#addBack')
+    # a phone keyboard puts copied text in by itself, and the browser calls that typing: there is no paste event
+    async def keyboard(kind, unit, text):
+        if await count('#addOwn'): await click('#addOwn')
+        await click(f'[data-kind={kind}]', 200)
+        if await count('#chartText') == 0: await click('#addForm .seg [data-v=many]')
+        await click(f'#addForm .seg [data-v={unit}]', 200); await pg.click('#chartText'); await pg.keyboard.press('Control+a'); await pg.keyboard.insert_text(text); await wait(500)
+    read = lambda: pg.evaluate("['in', 'flat'].map(v => document.querySelector(`#addForm .seg [data-v=${v}]`).getAttribute('aria-pressed') === 'true')")
+    await keyboard('dress', 'cm', 'Size\tBust\tLength\nS\t36\t45\nM\t38\t45.5\nL\t41\t46')
+    check('a chart put in by the keyboard is read like a pasted one', await read() == [True, False] and await rows() == ['S 36 45', 'M 38 45.5', 'L 41 46'], f'{await read()} {await rows()}')
+    check('and the person can go on typing there', await pg.evaluate("document.activeElement.id + document.activeElement.selectionStart") == 'chartText42', await pg.evaluate("document.activeElement.id + document.activeElement.selectionStart"))
+    await keyboard('dress', 'cm', 'Size\tBust\tLength\nS\t37\t45\nM\t39\t45.5\nL\t42\t46')
+    check('also when it takes the place of another as long', await read() == [True, False] and (await rows())[0] == 'S 37 45', f'{await read()} {await rows()}')
+    await keyboard('dress', 'cm', 'Size\tBust\tLength\nM\t38\t45.5')
+    check('also the line of one size', await read() == [True, False] and await rows() == ['M 38 45.5'], f'{await read()} {await rows()}')
+    await keyboard('dress', 'cm', ''); await pg.keyboard.type('Size Bust Length'); await pg.keyboard.press('Enter'); await pg.keyboard.type('S 40 99'); await pg.keyboard.press('Enter'); await pg.keyboard.type('M 42 100'); await wait(1000)
+    await click('#addForm .seg [data-v=flat]', 200)
+    check('what is typed keeps the unit the person chose', await read() == [False, True] and await rows() == ['S 40 99', 'M 42 100'], f'{await read()} {await rows()}')
+    had = len(await stored()); await click('#addSave', 1300); check('and is saved as it was typed', len(await stored()) == had + 1 and any(r.get('chest') == 80 for s in await stored() for r in s['sizes']), str(await stored())[:300])
+    await click('.tile.on[data-tile^=own_]:has-text("Dress") [data-change]', 900); before = [await read(), await rows()]
+    await pg.click('#chartText'); await pg.keyboard.press('Control+a'); await pg.keyboard.press('Delete'); await wait(200); await pg.keyboard.press('Control+z'); await wait(1000)
+    check('undoing a slip does not read a settled chart again', [await read(), await rows()] == before, f'{before} {await read()} {await rows()}')
+    await click('#addDelete', 900)
     # the same letters for two sizes, and a short sleeve that may have been measured from the neck
     us = ['0', '2', '4', '6', '8', '10', '12', '14', '16', '18', '20']; abc = ['XS', 'XS', 'S', 'S', 'M', 'L', 'XL', 'XL', '1X', '1X', '2X']; bust = [32, 33, 34, 35, 36, 38, 40, 42, 44, 46, 48]
     await paste('longtee', '\n'.join('\t'.join(map(str, r)) for r in [['Size'] + us, ['Alpha'] + abc, ['Bust'] + [b + 4 for b in bust], ['Length'] + [24 + i / 4 for i in range(11)]]))

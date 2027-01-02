@@ -78,6 +78,8 @@ appears twice, the plainest name wins. `sizeNames` joins a second line of names 
 what still cannot be told apart is in `lost`, and the form says so. `WP.fromChart` turns them into cm and all the way round, one place at a time
 against its neighbours, and returns what it changed (`other`, `sleeve`) and what the person must answer (`person`,
 `short`, `falls`). `asIs` skips all that for a chart opened again with "Change", because those numbers were settled before.
+The unit is worked out (`readUnits`) on a paste, not while someone types. The paste shortcut of a phone keyboard sends no paste
+event, only typing, so `typed` takes two lines or two numbers that arrive at once (`putIn`) for a paste. Undo does not count.
 A sweater's ribbed bottom edge opens up much further than its cloth (`give`).
 
 ## How a product link works

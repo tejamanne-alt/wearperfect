@@ -890,19 +890,29 @@
     state.sel = g.id; state.cmpSizes = []; if (state.fit === 'tape') state.fit = 'dressed';
     closeForm();
   }
-  /* A moment after typing stops: numbers that cannot be right are read again, in inch or cm and flat or round. */
-  let typing = 0;
-  function typed(d) {
-    clearTimeout(typing);
+  /* What was put into a text in one go: all that is new between the old beginning and the old end. */
+  function putIn(was, now) {
+    const most = Math.min(was.length, now.length); let a = 0, b = 0;
+    while (a < most && was[a] === now[a]) a++;
+    while (b < most - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+    return now.slice(a, now.length - b).trim();
+  }
+  /* A moment after typing stops: numbers that cannot be right are read again, in inch or cm and flat or round.
+     A phone keyboard can also put in what was copied, and the browser calls that typing. Two lines or two
+     numbers at once are never typed (`pasted`): they are read like any other paste, as soon as all of it is there. */
+  let typing = 0, fresh = false;
+  function typed(d, pasted) {
+    clearTimeout(typing); fresh = fresh || !!pasted;
     typing = setTimeout(() => {
-      const area = draft === d && $('chartText'), was = state.unit + d.flat;
+      const area = draft === d && $('chartText'), was = state.unit + d.flat, anew = fresh; fresh = false;
       if (!area) return;
-      if (!draftRows(d)) readUnits();
-      if (was === state.unit + d.flat) return peek();
+      if (anew) d.asIs = false;
+      if (anew || !draftRows(d)) readUnits();
+      if (!anew && was === state.unit + d.flat) return peek();
       const on = document.activeElement === area, at = area.selectionStart;
       render();
       if (on) { $('chartText').focus({ preventScroll: true }); $('chartText').setSelectionRange(at, at); }
-    }, 700);
+    }, fresh ? 60 : 700);
   }
   /* Takes the person to the place where the size chart goes. */
   function askChart() { const box = $('chartText'); if (!box) return; box.scrollIntoView({ block: 'center' }); box.focus({ preventScroll: true }); }
@@ -945,8 +955,11 @@
     show();
     const usual = state.presentation === 'female' ? k.f : k.m;
     const example = [['Size'].concat(k.ask.map(key => WP.placeOf(draft.kind, key).name))].concat(['S', 'M', 'L'].map((size, i) => [size].concat(k.ask.map(key => Math.round((usual[key] + (i - 1) * (k.step[key] || 0)) / boxScale(key))))));
-    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => { draft.text = e.target.value.slice(0, 8000); draft.said = {}; show(); typed(draft); },
-      onpaste: () => setTimeout(() => { draft.text = area.value.slice(0, 8000); draft.asIs = false; draft.said = {}; readUnits(); render(); }, 0) });
+    const area = h('textarea', { id: 'chartText', rows: 6, spellcheck: 'false', 'aria-label': 'Size chart', placeholder: example.map(r => r.join('  ')).join('\n'), oninput: e => {
+      const was = draft.text; draft.text = e.target.value.slice(0, 8000); draft.said = {}; show();
+      typed(draft, !/^history/.test(e.inputType || '') && /\n|\d\D*\s\D*\d/.test(putIn(was, draft.text)));
+    },
+      onpaste: () => setTimeout(() => { clearTimeout(typing); fresh = false; draft.text = area.value.slice(0, 8000); draft.asIs = false; draft.said = {}; readUnits(); render(); }, 0) });
     area.value = draft.text;
     return [h('p', { class: 'mute' }, 'Copy the size chart from the shop’s page and paste it here. Is it a picture? Then type it. The line of your own size is enough.'), area, seen];
   }
