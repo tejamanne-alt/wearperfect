@@ -75,6 +75,10 @@
     if (seen.length < all * 0.15 || !main) return null;
     const near = found.filter(g => apart(g.at, main.at, 0.35) < 9), share = near.reduce((t, g) => t + g.share, 0), c = [0, 0, 0]; let k = 0;
     if (share < 0.62 || apart(main.at, labOf(...cloth), 0.8) < 7) return null;
+    /* a collar in the same check or print as the rest changes as often as the rest does */
+    const d = top * 0.02, busy = (x0, y0, wide, high, ok) => { const out = []; for (let j = 0; j < 24; j++) for (let i = 0; i < 24; i++) { const x = x0 + i / 23 * wide, y = y0 + j / 23 * high, c = at(x, y); if (ok(c)) out.push(Math.max(apart(c, at(x + d, y), 0.9), apart(c, at(x, y + d), 0.9))); } return middleOf(out) || 0; };
+    const rest = busy(px[0][0] + top * 0.2, px[0][1], top * 0.6, tall * 0.6, () => true), own = busy(nx - top * 0.25, ny - tall * 0.14, top * 0.5, tall * 0.2, c => near.some(g => apart(c, g.at, 0.5) < 14));
+    if (rest > 2.5 && own > rest * 0.55) return null;
     for (let j = 0; j < 40; j++) for (let i = 0; i < 48; i++) { const x = nx + (i / 47 - 0.5) * top * 0.5, y = ny + (j / 39 * 0.2 - 0.14) * tall, q = at(x, y); if (apart(q, main.at, 0.5) < 8) { const o = (clamp(Math.round(y), 0, img.h - 1) * img.w + clamp(Math.round(x), 0, img.w - 1)) * 4; for (let e = 0; e < 3; e++) c[e] += img.data[o + e]; k++; } }
     return k ? hexOf(c.map(v => v / k)) : null;
   }
@@ -95,7 +99,138 @@
     const go = (o, from) => { if (!back[o] && wall.some(g => apart(lab[o], g.at, 0.9) < (from < 0 ? Math.min(6, far) : far)) && (from < 0 || apart(lab[o], lab[from], 1) < 1.7)) { back[o] = 1; queue.push(o); } };
     for (let y = 0; y < h; y++) { go(y * w, -1); go(y * w + w - 1, -1); } for (let x = 0; x < w; x++) go(x, -1);
     while (queue.length) { const o = queue.pop(); around(o, q => go(q, o)); }
+    /* An arm with its hand on the hip closes off a piece of wall: upright, beside the middle, and smooth like the rest. */
+    const body = []; for (let o = 0; o < n; o++) if (!back[o]) body.push(o % w);
+    if (wall.length && body.length) {
+      const cx = middleOf(body), pieces = [[], []], been = Uint8Array.from(back), like = (o, d) => wall.some(g => apart(lab[o], g.at, 0.9) < d);
+      for (let s = 0; s < n; s++) if (!been[s] && like(s, 5)) {
+        const cells = [s]; been[s] = 1; for (let c = 0; c < cells.length; c++) around(cells[c], q => { if (!been[q] && like(q, Math.min(8, far)) && apart(lab[q], lab[cells[c]], 1) < 1.7) { been[q] = 1; cells.push(q); } });
+        if (cells.length < n * 0.0012) continue;
+        let x0 = w, x1 = 0, y0 = h, y1 = 0, sum = 0; cells.forEach(o => { const x = o % w, y = o / w | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); sum += x; });
+        if (y1 - y0 > (x1 - x0) * 1.5 && Math.abs(sum / cells.length - cx) > w * 0.1) pieces[sum / cells.length > cx ? 1 : 0].push(cells);
+      }
+      pieces.forEach(p => { if (p.length && p.length < 3) p.forEach(c => c.forEach(o => { back[o] = 1; })); });   /* more of them are white stripes */
+    }
     return { lab, back, wall, plain };
+  }
+
+  /* ---------- Checks and stripes ----------
+     They repeat exactly, so one clean repeat is enough for the whole garment, and no fold, arm or button of the photo comes along.
+     `rgb` is the straightened picture, `keep` says where it shows cloth, rows from `y0` down are looked at. Gives the repeat as
+     a picture, its size in cm, what lies on the middle of the front at the hem, and how much of the cloth it does not explain. */
+  const FINE = 4, SHARP = 9;   /* points a cm: for looking, and for the repeat itself */
+  function repeatOf(rgb, keep, w, h, cmx, cmy, y0) {
+    const gw = Math.round(w * cmx * FINE), gh = Math.round(h * cmy * FINE), n = gw * gh, sx = w / gw, sy = h / gh, v = [0, 1, 2].map(() => new Float32Array(n)), ok = new Uint8Array(n), top = Math.round(y0 / sy);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const c = [0, 0, 0], o = y * gw + x; let k = 0, all = 0;
+      for (let b = Math.floor(y * sy); b < (y + 1) * sy; b++) for (let a = Math.floor(x * sx); a < (x + 1) * sx; a++) { const i = Math.min(h - 1, b) * w + Math.min(w - 1, a); all++; if (keep[i] > 0.9) { k++; for (let e = 0; e < 3; e++) c[e] += rgb[i * 3 + e]; } }
+      if (k > all * 0.7) { ok[o] = 1; labOf(...c.map(t => t / k)).forEach((t, e) => { v[e][o] = e ? t : t * 0.8; }); }
+    }
+    /* light and wide folds change slowly: only what changes quickly is compared */
+    const far = Math.round(6 * FINE), base = soften(Float32Array.from(ok), gw, gh, far, far);
+    v.forEach((a, e) => { const slow = soften(a, gw, gh, far, far); for (let o = 0; o < n; o++) a[o] = ok[o] ? a[o] - slow[o] / Math.max(0.02, base[o]) : 0; });
+    let many = 0, power = 0; for (let o = top * gw; o < n; o++) if (ok[o]) { many++; power += v[0][o] ** 2 + v[1][o] ** 2 + v[2][o] ** 2; } power /= Math.max(1, many);
+    if (many < n * 0.2 || power < 9) return null;   /* too little, or cloth of one colour */
+    const gap = (o, q) => (v[0][o] - v[0][q]) ** 2 + (v[1][o] - v[1][q]) ** 2 + (v[2][o] - v[2][q]) ** 2, most = 18 * FINE;
+    /* each direction on its own: lines that run along with it say nothing and could drown the others */
+    const alike = across => {
+      const reach = Math.round(5 * FINE), low = soften(Float32Array.from(ok), gw, gh, across ? reach : 0, across ? 0 : reach), u = v.map(a => soften(a, gw, gh, across ? reach : 0, across ? 0 : reach).map((t, o) => ok[o] ? a[o] - t / Math.max(0.05, low[o]) : 0)), x0 = Math.round(gw * 0.14), x1 = gw - x0, out = [1];
+      let mine = 0, c = 0; for (let y = top; y < gh; y++) for (let x = x0; x < x1; x++) { const o = y * gw + x; if (ok[o]) { c++; mine += u[0][o] ** 2 + u[1][o] ** 2 + u[2][o] ** 2; } } mine /= Math.max(1, c); const all = c;
+      for (let d = 1; d <= most; d++) { let t = 0, c = 0; for (let y = top; y < gh - (across ? 0 : d); y += across ? 2 : 1) for (let x = x0; x < x1 - (across ? d : 0); x += across ? 1 : 2) { const o = y * gw + x, q = across ? o + d : o + d * gw; if (ok[o] && ok[q]) { t += (u[0][o] - u[0][q]) ** 2 + (u[1][o] - u[1][q]) ** 2 + (u[2][o] - u[2][q]) ** 2; c++; } } out.push(c > all * 0.08 ? 1 - t / c / 2 / mine : 0); }
+      return Object.assign(out, { power: mine });
+    };
+    const period = a => { let low = 1, best = 0; const tops = []; for (let d = 1; d < most; d++) { low = Math.min(low, a[d]); if (d >= 1.2 * FINE && a[d] >= a[d - 1] && a[d] > a[d + 1] && a[d] > 0.14 && a[d] - low > 0.4) { tops.push(d); best = Math.max(best, a[d]); } } const d = tops.find(d => a[d] > best * 0.86); return d ? { at: d + clamp((a[d + 1] - a[d - 1]) / 2 / Math.max(1e-6, 2 * a[d] - a[d - 1] - a[d + 1]), -0.5, 0.5), sure: a[d] } : null; };
+    const A = alike(true), B = alike(false), even = a => a.power < power * 0.3, px = period(A), py = period(B), lineX = !px && even(A), lineY = !py && even(B);
+    if (!(px || lineX) || !(py || lineY) || lineX && lineY) return null;
+    let P = px ? px.at : 8 * FINE, Q = py ? py.at : 8 * FINE; const mw = Math.round(P), mh = Math.round(Q), m = [0, 1, 2].map(() => new Float32Array(mw * mh));
+    /* where the cloth and its neighbours agree best, the first repeat is taken */
+    const step = 2 * FINE, cw = Math.ceil(gw / step), ch = Math.ceil((gh - top) / step), nc = cw * ch, at = c => [(c % cw + 0.5) * step, top + ((c / cw | 0) + 0.5) * step];
+    let seed = -1, least = 1e9;
+    for (let c = 0; c < nc; c++) {
+      const [x, y] = at(c).map(Math.floor); if (x + mw >= gw || y + mh >= gh) continue;
+      let t = 0, k = 0, holes = 0; for (let j = 0; j < mh; j += 2) for (let i = 0; i < mw; i += 2) { const o = (y + j) * gw + x + i; if (!ok[o]) { holes++; continue; } [[mw, 0], [-mw, 0], [0, mh], [0, -mh]].forEach(([a, b]) => { const X = x + i + a, Y = y + j + b; if (X < 0 || Y < top || X >= gw || Y >= gh || !ok[Y * gw + X]) return; t += gap(o, Y * gw + X); k++; }); }
+      const s = t / Math.max(1, k) + holes / (mw * mh / 4) * power * 8 + (k < mw * mh / 4 ? power : 0); if (s < least) { least = s; seed = c; }
+    }
+    if (seed < 0) return null;
+    { const [x, y] = at(seed).map(Math.floor); for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) for (let e = 0; e < 3; e++) m[e][j * mw + i] = v[e][(y + j) * gw + x + i]; }
+    const [ox, oy] = at(seed).map(Math.floor), turn = (a, b) => ((a % b) + b) % b;
+    /* how badly the cloth round a place fits the repeat when it has moved by dx, dy */
+    const miss = (x, y, dx, dy) => {
+      let t = 0, k = 0; const limit = power * 4, x0 = Math.round(x), y0 = Math.round(y), a0 = turn(x0 - step - dx - ox, P) / P * mw, b0 = turn(y0 - step - dy - oy, Q) / Q * mh, sa = mw / P * 2, sb = mh / Q * 2;
+      for (let j = -step, b = b0; j <= step; j += 2, b += sb) {
+        const Y = y0 + j; if (Y < 0 || Y >= gh) continue;
+        while (b >= mh) b -= mh; const j0 = b | 0, fb = b - j0, r0 = (j0 % mh) * mw, r1 = (j0 + 1) % mh * mw;
+        for (let i = -step, a = a0; i <= step; i += 2, a += sa) {
+          while (a >= mw) a -= mw; const X = x0 + i, o = Y * gw + X; if (X < 0 || X >= gw || !ok[o]) continue;
+          const i0 = a | 0, fa = a - i0, i1 = (i0 + 1) % mw, c0 = (1 - fa) * (1 - fb), c1 = fa * (1 - fb), c2 = (1 - fa) * fb, c3 = fa * fb; let q = 0;
+          for (let e = 0; e < 3; e++) { const g = m[e], d = v[e][o] - g[r0 + i0] * c0 - g[r0 + i1] * c1 - g[r1 + i0] * c2 - g[r1 + i1] * c3; q += d * d; }
+          t += q < limit ? q : limit; k++;
+        }
+      }
+      return k > 20 ? t / k / power : 4;
+    };
+    const tile = { w: Math.round(P / FINE * SHARP), h: Math.round(Q / FINE * SHARP), rgb: null };
+    /* Woven cloth is made of threads that run all the way: a colour that depends on the column and one that depends on the row. */
+    const threads = clean => {
+      const T = tile.rgb, tw = tile.w, th = tile.h, mean = [0, 0, 0]; let col, row;
+      const sums = () => { col = new Float32Array(tw * 3); row = new Float32Array(th * 3); mean.fill(0); for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) for (let e = 0; e < 3; e++) { const t = T[(j * tw + i) * 3 + e]; col[i * 3 + e] += t / th; row[j * 3 + e] += t / tw; mean[e] += t / tw / th; } };
+      sums(); let rest = 0, all = 0; for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) for (let e = 0; e < 3; e++) { const t = T[(j * tw + i) * 3 + e], f = col[i * 3 + e] + row[j * 3 + e] - mean[e]; rest += (t - f) ** 2; all += (t - mean[e]) ** 2; }
+      const woven = rest < all * 0.45; if (!clean || !woven) return { mean, woven };
+      /* each line of points is moved along until it fits the others, so that bent threads are straight again */
+      const line = (n, m, at, own, all) => {
+        const by = new Float32Array(n), far = Math.min(8, m >> 3); for (let i = 0; i < n; i++) { let best = 1e12; for (let d = -far; d <= far; d++) { let t = 0; for (let j = 0; j < m; j++) for (let e = 0; e < 3; e++) { const q = T[at(i, (j + d + m) % m) * 3 + e] - own[i * 3 + e] + mean[e] - all[j * 3 + e]; t += q * q; } t *= 1 + 0.004 * d * d; if (t < best) { best = t; by[i] = d; } } }
+        const calm = by.map((_, i) => [-3, -2, -1, 0, 1, 2, 3].map(k => by[(i + k + n) % n]).sort((a, b) => a - b)[3]), now = new Float32Array(m * 3);
+        for (let i = 0; i < n; i++) { const d = (calm[(i + n - 1) % n] + 2 * calm[i] + calm[(i + 1) % n]) / 4, k = Math.floor(d), f = d - k; for (let j = 0; j < m; j++) for (let e = 0; e < 3; e++) now[j * 3 + e] = lerp(T[at(i, (j + k + m) % m) * 3 + e], T[at(i, (j + k + 1 + m) % m) * 3 + e], f); for (let j = 0; j < m; j++) for (let e = 0; e < 3; e++) T[at(i, j) * 3 + e] = now[j * 3 + e]; }
+      };
+      for (let k = 0; k < 3; k++) { if (py) { line(tw, th, (i, j) => j * tw + i, col, row); sums(); } if (px) { line(th, tw, (j, i) => j * tw + i, row, col); sums(); } }
+      for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) for (let e = 0; e < 3; e++) { const o = (j * tw + i) * 3 + e; T[o] = lerp(T[o], col[i * 3 + e] + row[j * 3 + e] - mean[e], 0.75); }
+      return { mean, woven };
+    };
+    let moved, off;
+    const straighten = resize => {
+      const S = new Float64Array(9), R = new Float64Array(6), use = []; for (let c = 0; c < nc; c++) if (off[c] < 0.6) { const [x, y] = at(c), k = 1 / (0.05 + off[c]), f = [1, (x - ox) / gw, (y - oy) / gw]; use.push(c); for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) S[a * 3 + b] += k * f[a] * f[b]; R[a] += k * f[a] * moved[c * 2]; R[a + 3] += k * f[a] * moved[c * 2 + 1]; } }
+      if (use.length < 20) return;
+      const solve = r => { const M = [0, 1, 2].map(a => [S[a * 3], S[a * 3 + 1], S[a * 3 + 2], r[a]]); for (let a = 0; a < 3; a++) { M[a][a] += 1e-6; for (let b = 0; b < 3; b++) if (b !== a) { const t = M[b][a] / M[a][a]; for (let q = a; q < 4; q++) M[b][q] -= t * M[a][q]; } } return M.map((m, a) => m[3] / m[a]); };
+      const X = solve(R.subarray(0, 3)), Y = solve(R.subarray(3)), B = 8, bent = new Float32Array(B * B * 3), bin = c => { const [x, y] = at(c); return [turn(x - moved[c * 2] - ox, P) / P * B, turn(y - moved[c * 2 + 1] - oy, Q) / Q * B]; };
+      use.forEach(c => { const [x, y] = at(c), [u, q] = bin(c), k = 1 / (0.05 + off[c]), fx = (x - ox) / gw, fy = (y - oy) / gw, dx = moved[c * 2] - X[0] - X[1] * fx - X[2] * fy, dy = moved[c * 2 + 1] - Y[0] - Y[1] * fx - Y[2] * fy;
+        for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const iu = Math.floor(u) + a, iq = Math.floor(q) + b, d = (iu + 0.5 - u) ** 2 + (iq + 0.5 - q) ** 2, t = k * Math.exp(-d / 1.2), o = (turn(iq, B) * B + turn(iu, B)) * 3; bent[o] += dx * t; bent[o + 1] += dy * t; bent[o + 2] += t; } });
+      for (let c = 0; c < nc; c++) { const [u, q] = bin(c), o = (Math.floor(q) % B * B + Math.floor(u) % B) * 3; if (bent[o + 2] > 1e-6) { if (!lineX) moved[c * 2] -= bent[o] / bent[o + 2]; if (!lineY) moved[c * 2 + 1] -= bent[o + 1] / bent[o + 2]; } }
+      if (!resize) return;
+      const a = px ? clamp(X[1] / gw, -0.12, 0.12) : 0, b = py ? clamp(Y[2] / gw, -0.12, 0.12) : 0;
+      for (let c = 0; c < nc; c++) { const [x, y] = at(c); moved[c * 2] -= (x - moved[c * 2] - ox) * a; moved[c * 2 + 1] -= (y - moved[c * 2 + 1] - oy) * b; }
+      P *= 1 + a; Q *= 1 + b;
+    };
+    /* From there outwards the cloth is followed step by step, because it bends with the body. */
+    for (let pass = 0; pass < 3; pass++) {
+      moved = new Float32Array(nc * 2); off = new Float32Array(nc).fill(9); const done = new Uint8Array(nc), open = new Map([[seed, 0]]), around = nextTo(cw, nc);
+      while (open.size) {
+        let c = -1, b = 1e9; open.forEach((e, i) => { if (e < b) { b = e; c = i; } }); open.delete(c);
+        const [x, y] = at(c); let dx = 0, dy = 0, k = 0; around(c, q => { if (done[q]) { const g = 1 / (0.05 + off[q]); dx += moved[q * 2] * g; dy += moved[q * 2 + 1] * g; k += g; } }); if (k) { dx /= k; dy /= k; }
+        let e = miss(x, y, dx, dy), bx = dx, by = dy; const hx = lineX ? [0] : [-3, -2, -1, 0, 1, 2, 3], hy = lineY ? [0] : [-3, -2, -1, 0, 1, 2, 3];
+        for (const a of hx) for (const q of hy) { if (!a && !q) continue; const t = miss(x, y, dx + a, dy + q) + (a * a + q * q) * 0.006; if (t < e) { e = t; bx = dx + a; by = dy + q; } }
+        for (const s of pass ? [0.5, 0.25] : [0.5]) { const X = bx, Y = by; for (const a of lineX ? [0] : [-s, 0, s]) for (const q of lineY ? [0] : [-s, 0, s]) { const t = miss(x, y, X + a, Y + q); if (t < e) { e = t; bx = X + a; by = Y + q; } } }
+        if (e > 1 && k) { bx = dx; by = dy; }   /* nothing to hold on to: goes along with what lies next to it */
+        moved[c * 2] = bx; moved[c * 2 + 1] = by; off[c] = e; done[c] = 1; around(c, q => { if (!done[q]) open.set(q, Math.min(open.has(q) ? open.get(q) : 9, e)); });
+      }
+      straighten(pass < 2);
+      const order = Array.from(off).sort((a, b) => a - b), fine = pass === 2 && threads(0).woven, good = Math.max(fine ? 0.04 : 0.16, order[Math.round(nc * (fine ? 0.15 : 0.4))]);
+      const field = (x, y) => { const a = clamp(x / step - 0.5, 0, cw - 1), b = clamp((y - top) / step - 0.5, 0, ch - 1), i = Math.min(cw - 2, a | 0), j = Math.min(ch - 2, b | 0), fa = a - i, fb = b - j, o = j * cw + i, mix = (arr, k, s) => lerp(lerp(arr[o * s + k], arr[(o + 1) * s + k], fa), lerp(arr[(o + cw) * s + k], arr[(o + cw + 1) * s + k], fa), fb); return [mix(moved, 0, 2), mix(moved, 1, 2), mix(off, 0, 1)]; };
+      /* all repeats laid on each other; the places that fit best count most */
+      const sum = new Float64Array(tile.w * tile.h * 4), put = (i, j, k, o) => { const p = ((j % tile.h) * tile.w + i % tile.w) * 4; for (let e = 0; e < 3; e++) sum[p + e] += rgb[o * 3 + e] * k; sum[p + 3] += k; };
+      for (let y = Math.round(y0); y < h; y++) for (let x = 0; x < w; x++) { const o = y * w + x; if (keep[o] < 0.95) continue; const X = (x + 0.5) / sx - 0.5, Y = (y + 0.5) / sy - 0.5, [dx, dy, e] = field(X, Y), k = Math.exp(-((e / good) ** 2)) + 0.0005; const a = turn(X - dx - ox, P) / P * tile.w, b = turn(Y - dy - oy, Q) / Q * tile.h, i = a | 0, j = b | 0, fa = a - i, fb = b - j; put(i, j, k * (1 - fa) * (1 - fb), o); put(i + 1, j, k * fa * (1 - fb), o); put(i, j + 1, k * (1 - fa) * fb, o); put(i + 1, j + 1, k * fa * fb, o); }
+      tile.rgb = new Float32Array(tile.w * tile.h * 3); const filled = new Float32Array(tile.w * tile.h); for (let o = 0; o < filled.length; o++) if (sum[o * 4 + 3] > 1e-3) { filled[o] = 1; for (let e = 0; e < 3; e++) tile.rgb[o * 3 + e] = sum[o * 4 + e] / sum[o * 4 + 3]; }
+      tile.rgb = spread(tile.rgb, filled, tile.w, tile.h, 3);
+      /* the next round compares with this cleaner repeat */
+      const mean = [0, 0, 0], low = []; for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const c = [0, 0, 0]; let k = 0; for (let b = Math.floor(j / mh * tile.h); b < (j + 1) / mh * tile.h; b++) for (let a = Math.floor(i / mw * tile.w); a < (i + 1) / mw * tile.w; a++) { const o = (Math.min(tile.h - 1, b) * tile.w + Math.min(tile.w - 1, a)) * 3; for (let e = 0; e < 3; e++) c[e] += tile.rgb[o + e]; k++; } const q = labOf(...c.map(t => t / k)); q[0] *= 0.8; low.push(q); q.forEach((t, e) => { mean[e] += t / (mw * mh); }); }
+      low.forEach((q, o) => q.forEach((t, e) => { m[e][o] = t - mean[e]; }));
+      tile.field = field;
+    }
+    let odd = 0, seen = 0; for (let c = 0; c < nc; c++) { const [x, y] = at(c), o = Math.min(gh - 1, Math.round(y)) * gw + Math.min(gw - 1, Math.round(x)); if (ok[o]) { seen++; if (off[c] > 0.75) odd++; } }
+    const { mean, woven } = threads(1);
+    /* laid wrongly on each other, a print turns into fog */
+    let clear = 0; for (let e = 0; e < 3; e++) m[e].forEach(t => { clear += t * t / mw / mh; }); clear /= power;
+    const mx = gw / 2 - 0.5, my = gh - 1, [dx, dy] = tile.field(mx, my);
+    return { rgb: tile.rgb, w: tile.w, h: tile.h, power, cm: [P / FINE, Q / FINE], at: [turn(mx - dx - ox, P) / FINE, turn(my - dy - oy, Q) / FINE], odd: odd / Math.max(1, seen), clear, sure: Math.min(px ? px.sure : 1, py ? py.sure : 1), mean, woven };
   }
 
   /* ---------- Cutting the cloth out of a photo ----------
@@ -199,6 +334,7 @@
       if (!best || score < best.score) best = { x, y, score };
     }
     if (!best) return null;
+    const again = legs || like ? null : repeatOf(rgb, keep, W, H, cmx, cmy, armRow * H);
     const S = 128, patch = new Float32Array(S * S * 3), grey = new Float32Array(S * S), at = (x, y, e) => { const x0 = clamp(x | 0, 0, W - 2), y0 = clamp(y | 0, 0, H - 2), fx = clamp(x - x0, 0, 1), fy = clamp(y - y0, 0, 1), o = (y0 * W + x0) * 3 + e; return lerp(lerp(rgb[o], rgb[o + 3], fx), lerp(rgb[o + W * 3], rgb[o + W * 3 + 3], fx), fy); };
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const o = j * S + i; for (let e = 0; e < 3; e++) patch[o * 3 + e] = at(best.x + (i + 0.5) / S * pw, best.y + (j + 0.5) / S * ph, e); }
     /* Folds are wide and soft, a pattern is not: what changes slowly is taken out. In cloth of one colour the rest is mostly folds too. */
@@ -211,19 +347,25 @@
     }
     const T = S * 2, tile = new Uint8ClampedArray(T * T * 4);
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) { const o = ((j < S ? j : T - 1 - j) * S + (i < S ? i : T - 1 - i)) * 3, p = (j * T + i) * 4; for (let e = 0; e < 3; e++) tile[p + e] = patch[o + e]; tile[p + 3] = 255; }
-    const cut = { tile: { data: tile, w: T, h: T }, colour: hexOf(colour), mean: colour.slice(), left, trim: px[4] ? collarOf(img, px, top, tall, colour) : null };
+    const cut = { tile: { data: tile, w: T, h: T }, colour: hexOf(colour), mean: colour.slice(), left, trim: px[4] ? collarOf(img, px, top, tall, colour) : null, again };
+    if (again && again.odd < 0.3 && again.clear > (again.woven ? 0.45 : 0.6)) {   /* the cloth says it all: no fold, arm or button of the photo comes along */
+      const t = new Uint8ClampedArray(again.w * again.h * 4); for (let o = 0; o < again.w * again.h; o++) { for (let e = 0; e < 3; e++) t[o * 4 + e] = again.rgb[o * 3 + e]; t[o * 4 + 3] = 255; }
+      Object.assign(cut, { tile: { data: t, w: again.w, h: again.h }, size: again.cm, at: again.at, colour: hexOf(again.mean), mean: again.mean, clear: again.clear * (1 - again.odd) });
+      if (again.odd < 0.22) return cut;
+    }
     if (legs) return cut;
     if (like) {   /* two photos of one shirt are seldom equally light */
       for (let e = 0; e < 3; e++) { const g = clamp(like.mean[e] / Math.max(6, colour[e]), 0.75, 1.33); for (let o = e; o < n * 3; o += 3) rgb[o] *= g; colour[e] = like.mean[e]; ref[e] *= g; }
-      tile.set(like.tile.data); Object.assign(cut, { mean: like.mean, colour: like.colour });
+      Object.assign(cut, { tile: like.tile, size: like.size, at: like.at, mean: like.mean, colour: like.colour });
     }
 
     /* The whole side: the photo where it shows cloth, and the patch with the light around it where it does not. */
+    const pattern = cut.tile, size = cut.size || [TILE, TILE], start = cut.size ? [cut.at[0] - wide / 2, cut.at[1]] : [0, 0], part = (v, of) => ((v % of) + of) % of / of;
     const wash = new Float32Array(n * 3); for (let o = 0; o < n * 3; o++) wash[o] = rgb[o];
     const soft = spread(wash, keep.map((v, o) => v > 0.95 && (!lit || plain[o]) ? 1 : 0), W, H, 3), side = new Uint8ClampedArray(n * 4);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const o = j * W + i, fade = 1 - clear[i], cm = (i + 0.5) * cmx, rise = (H - j - 0.5) * cmy, tx = ((cm % TILE) / TILE * T) | 0, ty = T - 1 - (((rise % TILE) / TILE * T) | 0), p = (ty * T + tx) * 4, k = keep[o];
-      for (let e = 0; e < 3; e++) { const own = lit ? ref[e] : colour[e], fill = tile[p + e] * lerp(soft[o * 3 + e], own, Math.max(fade, 0.35)) / Math.max(6, own); side[o * 4 + e] = lerp(fill, rgb[o * 3 + e], k); }
+      const o = j * W + i, fade = 1 - clear[i], cm = (i + 0.5) * cmx, rise = (H - j - 0.5) * cmy, tx = (part(cm + start[0], size[0]) * pattern.w) | 0, ty = cut.size ? (part(start[1] - rise, size[1]) * pattern.h) | 0 : T - 1 - ((part(rise, TILE) * T) | 0), p = (ty * pattern.w + tx) * 4, k = keep[o];
+      for (let e = 0; e < 3; e++) { const own = lit ? ref[e] : colour[e], fill = pattern.data[p + e] * lerp(soft[o * 3 + e], own, Math.max(fade, 0.35)) / Math.max(6, own); side[o * 4 + e] = lerp(fill, rgb[o * 3 + e], k); }
       side[o * 4 + 3] = 255;
     }
     cut.side = { data: side, w: W, h: H };
@@ -345,15 +487,16 @@
     const cut = best.cells.filter(o => o % w === 0 || o % w === w - 1).length / h + best.cells.filter(o => o >= n - w).length / w, good = Math.sqrt(Math.min(0.35, best.cells.length / n)) * (plain ? 1 : 0.4) * (cut > 0.12 ? 0.35 : 1);
     const on = new Uint8Array(n).fill(1), hit = new Uint8Array(n); best.cells.forEach(o => { hit[o] = 1; });   /* a print inside belongs to it */
     const air = o => { if (!hit[o] && on[o]) { on[o] = 0; queue.push(o); } };
-    for (let y = 0; y < h; y++) { air(y * w); air(y * w + w - 1); } for (let x = 0; x < w; x++) { air(x); air(n - 1 - x); }
+    for (let y = 0; y < h; y++) { air(y * w); air(y * w + w - 1); } for (let x = 0; x < w; x++) { air(x); air(n - 1 - x); } back.forEach((v, o) => { if (v) air(o); });
     while (queue.length) around(queue.pop(), air);
     const cx = mid(best.cells.map(o => o % w)), gap = Math.max(2, Math.round(w * 0.035), best.step + 1);
     /* how far the piece goes to both sides of a column in one row; a thin gap such as a row of buttons is stepped over, and in a brown print also the skin in an open neck */
-    const ends = best.cells.reduce((e, o) => [Math.min(e[0], o / w | 0), Math.max(e[1], o / w | 0)], [h, 0]), open = lerp(ends[0], ends[1], 0.4), one = (y, x) => shown && y < open && human[y * w + x] && Math.abs(x - cx) < w * 0.12 ? 0 : 1;
+    const ends = best.cells.reduce((e, o) => [Math.min(e[0], o / w | 0), Math.max(e[1], o / w | 0)], [h, 0]), open = lerp(ends[0], ends[1], 0.4), one = (y, x) => shown && y < open && human[y * w + x] && Math.abs(x - cx) < w * 0.12 ? 0 : back[y * w + x] && back[y * w + Math.min(w - 1, x + 1)] ? 99 : 1;   /* behind a strip of wall comes an arm */
     const run = (y, at) => { let a = -1, b = -1; for (let x = at, miss = 0; x >= 0 && miss <= gap; x--) if (on[y * w + x]) { a = x; miss = 0; } else miss += one(y, x); for (let x = at, miss = 0; x < w && miss <= gap; x++) if (on[y * w + x]) { b = x + 1; miss = 0; } else miss += one(y, x); return a < 0 && b < 0 ? null : [a < 0 ? at : a, b < 0 ? at : b]; };
     const rows = []; for (let y = 0; y < h; y++) { const e = run(y, cx); if (e && e[1] - e[0] > w * 0.06) rows.push([y, e[0], e[1]]); }
     if (rows.length < h * 0.1) return rest;
-    const size = mid(rows.map(e => e[2] - e[1])), full = rows.filter(e => e[2] - e[1] > size * 0.42), y0 = full[0][0], y1 = full[full.length - 1][0] + 1, tall = y1 - y0, part = (from, to) => { const list = full.filter(e => e[0] >= lerp(y0, y1, from) && e[0] <= lerp(y0, y1, to)); return list.length ? [mid(list.map(e => e[1])), mid(list.map(e => e[2]))] : null; };
+    /* narrow rows are hair or a neck, measured against the clothes with their sleeves */
+    const size = mid(rows.map(e => { let c = 0; for (let x = 0; x < w; x++) c += on[e[0] * w + x]; return Math.max(c, e[2] - e[1]); })), full = rows.filter(e => e[2] - e[1] > size * 0.42), y0 = full[0][0], y1 = full[full.length - 1][0] + 1, tall = y1 - y0, part = (from, to) => { const list = full.filter(e => e[0] >= lerp(y0, y1, from) && e[0] <= lerp(y0, y1, to)); return list.length ? [mid(list.map(e => e[1])), mid(list.map(e => e[2]))] : null; };
     const done = d => d.map(([x, y]) => [clamp(x / w, 0.01, 0.99), clamp(y / h, 0.01, 0.99)]);
     if (legs) {   /* a box on one leg, clear of its edges */
       const e = part(0.24, 0.5); if (!e) return rest;
@@ -428,14 +571,15 @@
   WP.pointsOf = c => ({ data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height });
   /* front, back: { photo: canvas, dots }. Without a back, the back is plain cloth; a tile comes from the front if there is one. */
   WP.makePhoto = function (kind, sides) {
-    const out = { front: null, back: null, tile: null, colour: null, trim: null }; let first = null;
+    const out = { front: null, back: null, tile: null, size: null, at: null, colour: null, trim: null }; let first = null;
     ['front', 'back'].forEach(s => {
       if (!sides[s]) return;
-      const cut = WP.cutPhoto(WP.pointsOf(sides[s].photo), sides[s].dots, kind, first);
-      if (!cut) return;
+      const sure = first && !first.side, cut = WP.cutPhoto(WP.pointsOf(sides[s].photo), sides[s].dots, kind, sure ? null : first);
+      if (!cut || sure && !(cut.size && !cut.side && cut.clear > first.clear)) return;
+      if (sure) first = null;   /* a check or stripe is taken from the photo that shows it best */
       if (cut.side) out[s] = paint(cut.side);
       out.trim = out.trim || cut.trim;   /* a plain collar on a printed shirt */
-      if (!first) { first = cut; out.tile = paint(cut.tile); out.colour = cut.colour; }
+      if (!first) { first = cut; out.tile = paint(cut.tile); out.size = cut.size || null; out.at = cut.at || null; out.colour = cut.colour; }
     });
     return out.tile ? out : null;
   };
@@ -474,7 +618,7 @@
   };
 
   /* Goes up when the cutting gets better, so that photos kept earlier are cut again. */
-  WP.PHOTO_RULES = 3;
+  WP.PHOTO_RULES = 4;
 
   /* ---------- Keeping them ----------
      Photos are too large for the place where sizes are kept, so they have their own on this device. If the browser
@@ -488,7 +632,7 @@
   WP.keepPhoto = async function (id, made, sides) {
     WP.PHOTOS.set(id, made);
     try {
-      const row = { made: WP.PHOTO_RULES, colour: made.colour, trim: made.trim, tile: await pack(made.tile) };
+      const row = { made: WP.PHOTO_RULES, colour: made.colour, trim: made.trim, size: made.size, at: made.at, tile: await pack(made.tile) };
       for (const s of ['front', 'back']) { if (made[s]) row[s] = await pack(made[s]); if (sides[s]) row[s + 'Photo'] = { dots: sides[s].dots, moved: !!sides[s].moved, photo: await pack(sides[s].photo) }; }
       await ask((await store('readwrite')).put(row, id));
       return true;
@@ -516,7 +660,7 @@
       const row = await ask((await store('readonly')).get(id));
       if (!row) continue;
       if (row.made !== WP.PHOTO_RULES && kinds && kinds.has(id)) { const again = await renew(id, row, kinds.get(id)); if (again) { n++; renewed(id, again); continue; } }
-      WP.PHOTOS.set(id, { colour: row.colour, trim: row.trim || null, tile: await unpack(row.tile), front: row.front ? await unpack(row.front) : null, back: row.back ? await unpack(row.back) : null }); n++;
+      WP.PHOTOS.set(id, { colour: row.colour, trim: row.trim || null, size: row.size || null, at: row.at || null, tile: await unpack(row.tile), front: row.front ? await unpack(row.front) : null, back: row.back ? await unpack(row.back) : null }); n++;
     } catch (e) { /* then the garment is shown in its plain colour */ }
     return n;
   };

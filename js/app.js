@@ -402,7 +402,7 @@
   /* The garments as they sit on one figure. `real` holds the person's own measurements. */
   function dress(s, real, pres, sizes, outfit) {
     const on = outfit || state.worn, list = ['bottom', 'top', 'full', 'outer'].map(slot => on[slot]).filter(Boolean), sizeOf = w => sizes && sizes[w.id] || w.size;
-    const inside = [], outlines = [], arms = []; let layer = 0;
+    const inside = [], outlines = [], arms = [], below = []; let layer = 0;   /* below: what was put on before, which the next one lies on */
     const most = (fs, at) => Math.max(0, ...fs.map(f => f(at)));
     const made = list.map((w, i) => {
       const g = WP.garment(w.id), size = sizeOf(w);
@@ -412,12 +412,12 @@
         paint = zone => { const z = zones.find(x => x.zone === zone); return z ? TONE[z.state] : UNKNOWN; };
       }
       const hems = g.slot === 'bottom' ? list.slice(i + 1).map(a => WP.hemOf(WP.garment(a.id), sizeOf(a), s, real, pres)).filter(Boolean) : [];
-      const built = WP.buildGarment(g, size, s, pres, { strain: true, layer, real, paint, covered: hems.length ? Math.min(...hems) : 0,
+      const built = WP.buildGarment(g, size, s, pres, { strain: true, layer, real, paint, over: below, covered: hems.length ? Math.min(...hems) : 0,
         under: inside.length ? y => most(inside, y) : null, inside: outlines.length ? outlines : null, underArm: arms.length ? t => most(arms, t) : null });
       if (built.girthAt) inside.push(built.girthAt);
       if (built.outline) outlines.push(built.outline);
       if (built.armGirthAt) arms.push(built.armGirthAt);
-      layer += 1 + Math.max(0, WP.cloth(g.cloth).thick - 0.12) * 2.2;
+      below.push(...built); layer += 1 + Math.max(0, WP.cloth(g.cloth).thick - 0.12) * 2.2;
       return built;
     });
     /* what is well inside the clothes above it is left out, so that it can never show through them */
@@ -625,7 +625,7 @@
     if (!thumbs[key]) {
       const t = WP.template(p === 'female' ? 'HUM_F_02' : 'HUM_M_02'), m = extra ? t.defaults : WP.onFigure(t, t.defaults);
       const size = !extra && (item.own ? (WP.recommendSize(item, t.defaults, p).best || { size: WP.sizesOf(item, p)[0] }).size : 'M');
-      const parts = extra ? WP.buildAccessory(id, m, p, null, true) : WP.buildGarment(item, size, m, p, { strain: false });
+      const parts = extra ? WP.buildAccessory(id, m, p, null, true) : WP.buildGarment(item, size, m, p, { strain: false, fall: false });
       thumbs[key] = stage.itemShot(parts, extra ? SHOT[id][0] : 0, extra ? SHOT[id][1] : 0);
     }
     return thumbs[key] ? h('img', { src: thumbs[key], alt: '' }) : blank();
@@ -1132,7 +1132,7 @@
         const look = { id: TRIAL, kind: d.kind, cloth: d.cloth, color: made.colour, short: d.short, seen: d.seen, person: d.person || pres, photo: id }, rows = draftRows(d);
         /* the small picture only checks the dots, in the usual size; the big figure waits for the real sizes */
         const free = WP.makeGarment(Object.assign({ unsized: true, sizes: [] }, look)), g = rows && register(Object.assign({ of: d.many ? d.of : 'cloth', sizes: rows }, look));
-        src = stage.itemShot(WP.buildGarment(free, WP.recommendSize(free, t.defaults, pres).best.size, m, pres, { strain: false }), side === 'back' ? Math.PI : 0, 0);
+        src = stage.itemShot(WP.buildGarment(free, WP.recommendSize(free, t.defaults, pres).best.size, m, pres, { strain: false, fall: false }), side === 'back' ? Math.PI : 0, 0);
         /* on a phone the form takes the place of the big figure */
         if (!g) { if (d.trial) { d.trial = null; update3d(); } }
         else if ($('stage').offsetParent) {

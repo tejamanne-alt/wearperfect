@@ -15,7 +15,11 @@
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(26, 1, 10, 3000);
     const sky = new THREE.HemisphereLight(0xffffff, 0x4a4a4a, 0.74); scene.add(sky);
-    const key = new THREE.DirectionalLight(0xffffff, 0.55); key.position.set(120, 260, 220); scene.add(key);
+    const key = new THREE.DirectionalLight(0xffffff, 0.55); key.position.set(120, 260, 220); scene.add(key); scene.add(key.target);
+    /* An arm shades the side, a collar the chest, and every fold what lies next to it. */
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    key.castShadow = true; key.target.position.set(0, 92, 0); key.shadow.mapSize.set(2048, 2048); key.shadow.normalBias = 0.9; key.shadow.bias = -0.0006; key.shadow.radius = 3;
+    Object.assign(key.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 60, far: 640 });
     const rim = new THREE.DirectionalLight(0xffffff, 0.5); rim.position.set(-180, 160, -200); scene.add(rim);
 
     /* The floor under the figure: a soft contact shadow inside one hairline circle. */
@@ -67,7 +71,7 @@
     let light = false;
     function setTheme(isLight) {
       light = isLight;
-      sky.intensity = light ? 0.8 : 0.7; key.intensity = light ? 0.54 : 0.6; rim.intensity = light ? 0.22 : 0.45;
+      sky.intensity = light ? 0.62 : 0.56; key.intensity = light ? 0.62 : 0.66; rim.intensity = light ? 0.22 : 0.45;
       ringMat.color.set(light ? 0xd4d4d8 : 0x52525b);
       lineMat.color.set(light ? 0x86868b : 0x8e8e93);
       plainMat.color.set(light ? 0xd4d4d8 : 0x71717a);
@@ -104,7 +108,8 @@
       g.setIndex(part.idx);
       if (part.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
       if (part.nor) g.setAttribute('normal', new THREE.Float32BufferAttribute(part.nor, 3)); else g.computeVertexNormals();
-      return new THREE.Mesh(g, mat);
+      const mesh = new THREE.Mesh(g, mat); mesh.castShadow = mesh.receiveShadow = true;
+      return mesh;
     }
     function clear(group) {
       group.children.slice().forEach(m => { group.remove(m); if (m.geometry) m.geometry.dispose(); });
@@ -151,7 +156,7 @@
       const tone = part.tone ? new THREE.Color(part.tone) : skin.base;
       skin.uniforms.skinRatio.value.setRGB(tone.r / skin.base.r, tone.g / skin.base.g, tone.b / skin.base.b);
       const mesh = new THREE.Mesh(g, plain ? plainMat : skin.mat);
-      mesh.userData.figure = part.figure;
+      mesh.userData.figure = part.figure; mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     }
 

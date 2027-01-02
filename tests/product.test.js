@@ -90,7 +90,7 @@ const print = (x, y) => x > 170 && x < 200 && y > 130 && y < 160 ? [250, 220, 40
 const yellow = []; for (let y = 0; y < 50; y++) for (let x = 0; x < 50; x++) { const c = px(side.side, (x + 0.5) / 50, (y + 0.5) / 50); if (c[0] > 180 && c[2] < 120) yellow.push([x / 50, y / 50]); }
 assert(yellow.length > 15, 'the print is there'); assert(yellow.every(p => p[0] > 0.55 && p[0] < 0.95 && p[1] < 0.6), 'on its own side, high up'); for (let i = 0; i < side.tile.data.length; i += 4) assert(!(side.tile.data[i] > 150 && side.tile.data[i + 2] < 110), 'the plain patch has no piece of it');
 /* stripes stay stripes */
-const striped = person({ top: '#f0f0f0', paint: x => x % 12 < 5 ? [40, 60, 130] : [240, 240, 240] }), st = WP.cutPhoto(striped, WP.guessDots(striped, 'shirt', null), 'shirt'); let change = 0, dark = false; for (let x = 0; x < 448; x++) { const d = px(st.side, (x + 0.5) / 448, 0.6)[0] < 140; if (d !== dark) { change++; dark = d; } } assert(change > 12, 'stripes: ' + change);
+const striped = person({ top: '#f0f0f0', paint: x => x % 12 < 5 ? [40, 60, 130] : [240, 240, 240] }), st = WP.cutPhoto(striped, WP.guessDots(striped, 'shirt', null), 'shirt'); let change = 0, dark = false; for (let x = 0; x < 448; x++) { const d = px(st.side || st.tile, st.side ? (x + 0.5) / 448 : x / 448 * 54 / st.size[0] % 1, 0.6)[0] < 140; if (d !== dark) { change++; dark = d; } } assert(change > 12, 'stripes: ' + change);
 /* light from one side is evened out, and the back takes the cloth of the front */
 const lit = person({ top: '#8a5a3c', shade: true }), flat = WP.cutPhoto(lit, WP.guessDots(lit, 'tee', null), 'tee'); assert(Math.abs(px(flat.side, 0.5, 0.6)[0] - px(flat.side, 0.2, 0.6)[0]) < 22, 'shadow at the sides');
 const darker = person({ top: '#7a4c30', back: true }), other = WP.cutPhoto(darker, WP.guessDots(darker, 'tee', null), 'tee', flat); assert.strictEqual(other.colour, flat.colour); px(other.side, 0.5, 0.6).forEach((v, i) => assert(Math.abs(v - px(flat.side, 0.5, 0.6)[i]) < 20, 'both sides look like one garment'));
@@ -110,8 +110,8 @@ const near4 = (d, want, by, what) => d.slice(0, 4).forEach(([x, y], i) => assert
 for (const hint of [null, '#4b8658', '#2f7d4f']) for (const back of [false, true]) {
   const img = printed({ back }), d = WP.guessDots(img, 'shirt', hint), what = (back ? 'back' : 'front') + ' with lines, ' + hint; near4(d, [[88, 165], [212, 165], [212, 290], [88, 290]], 18, what); assert.strictEqual(d.back, back, what);
   const cut = WP.cutPhoto(img, d, 'shirt'), [r, g, b] = hex(cut.trim || '#ffffff'); assert(g < 75 && g > r && g > b, 'the collar keeps its plain dark colour: ' + cut.trim);
-  let white = 0, top = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) { const c = px(cut.side, (i + 0.5) / 60, (j + 0.5) / 60); if (c[1] > 185) { white++; assert(Math.abs(c[0] - c[1]) < 24 && Math.abs(c[1] - c[2]) < 34, 'white stays white: ' + c); } if (j < 6 && (i < 8 || i > 51) && c[1] > 185) top++; }
-  assert(white > 500 && white < 1900, 'lines and cloth, ' + what + ': ' + white); assert(top < 45, 'no wall above the shoulders, ' + what + ': ' + top);
+  let white = 0, top = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) { const c = px(cut.side || cut.tile, (i + 0.5) / 60, (j + 0.5) / 60); if (c[1] > 185) { white++; assert(Math.abs(c[0] - c[1]) < 24 && Math.abs(c[1] - c[2]) < 34, 'white stays white: ' + c); } if (j < 6 && (i < 8 || i > 51) && c[1] > 185) top++; }
+  assert(white > 500 && white < 1900, 'lines and cloth, ' + what + ': ' + white); if (cut.side) assert(top < 45, 'no wall above the shoulders, ' + what + ': ' + top);
 }
 /* bare arms say that the sleeves are short, for every skin; the whole person says how long the shirt is */
 for (const tone of [[240, 205, 180], bare, [138, 90, 64], [74, 48, 41]]) for (const long of [false, true]) { const cut = WP.cutFrom('shirt', [WP.guessDots(printed({ long, tone }), 'shirt', null)], 'male'); assert.strictEqual(cut.short, !long, 'sleeves, skin ' + tone); assert.strictEqual(cut.length, null, 'no feet, no length'); }
@@ -127,12 +127,34 @@ const brownShirt = (tone, touching) => scene((X, Y) => {
   const arm = touching ? 61 : 62 + (Y - 98) * 0.16; if (Y > 98 && Y < 290 && off > arm && off < arm + 28) return Y < 222 ? cloth() : tone;
   return Y >= 262 && off < 56 ? [92, 76, 62] : wallNow;
 });
+/* A check or a stripe that repeats: one clean repeat is found, in its true size, and it covers the whole garment. */
+const check = (w, h) => (x, y) => { const u = ((x % w) + w) % w, v = ((y % h) + h) % h; return u < w * 0.2 ? [58, 36, 28] : v < h * 0.2 ? [84, 52, 40] : u > w * 0.5 && u < w * 0.56 || v > h * 0.55 && v < h * 0.6 ? [226, 200, 170] : [150, 104, 76]; };
+const worn = (cloth, more) => scene((X, Y) => {
+  const o = more || {}, off = Math.abs(X - 150), at = () => { const c = cloth(X - 150, Y), k = o.folds ? 1 + 0.12 * Math.sin(X / 9 + Y / 60) : 1; return c.map(v => Math.min(255, v * k)); };
+  if (Math.hypot(off, (Y - 52) * 0.8) < 24) return Y < 42 ? hairs : bare;
+  if (o.hand && inBox(X, Y, 150, 205, 196, 216)) return bare;   /* a hand in front of the cloth */
+  if (off < 6 && Y > 100 && Y < 290 && Y % 30 < 5 && o.buttons) return [240, 240, 236];
+  if (inBox(X, Y, 138, 162, 74, 92)) return bare; if (Y > 86 && Y < 106 && off < 26) return o.collar || at();
+  if (inBox(X, Y, 88, 212, 100, 290)) return at();
+  const arm = 62 + (Y - 100) * 0.16; if (Y > 100 && Y < 286 && off > arm && off < arm + 30) return Y < 262 ? at() : bare;
+  return Y >= 290 && Y < 392 && off < 52 && off > 3 ? [60, 62, 70] : wallNow;
+});
+for (const [w, h, more] of [[30, 36, {}], [24, 24, { folds: true, buttons: true }], [34, 28, { hand: true, folds: true }]]) {
+  const img = worn(check(w, h), more), d = WP.guessDots(img, 'shirt', null), cut = WP.cutPhoto(img, d, 'shirt'), what = `a check of ${w} by ${h}`, cm = [47 / ((d[1][0] - d[0][0]) * 300), 50 / ((d[3][1] - d[0][1]) * 400)];   /* what the dots say: 47 cm from arm to arm, 50 cm from there to the hem */
+  assert(cut.size, what + ' is not found'); [w, h].forEach((v, i) => { const n = cut.size[i] / (v * cm[i]); assert(Math.abs(n - Math.round(n)) < 0.09 && Math.round(n) >= 1 && Math.round(n) <= 2, `${what}: ${cut.size.map(x => x.toFixed(1))} cm, not ${[w, h].map((x, i) => (x * cm[i]).toFixed(1))}`); });
+  assert.strictEqual(cut.trim, null, what + ': the collar is made of the same cloth'); assert(!cut.side, what + ' covers the front as well');
+  let odd = 0; for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) { const c = px(cut.tile, (i + 0.5) / 40, (j + 0.5) / 40), near = [[58, 36, 28], [84, 52, 40], [226, 200, 170], [150, 104, 76]].some(k => Math.hypot(...k.map((v, n) => v - c[n])) < 75); if (!near || (Math.abs(c[0] - 181) < 8 && Math.abs(c[1] - 128) < 8 && Math.abs(c[2] - 95) < 8)) odd++; }
+  assert(odd < 80, `${what}: an arm, a button or the wall is in the cloth, ${odd} of 1600`);
+}
+/* a plain collar on a checked shirt stays plain; plain cloth and single prints have no repeat */
+const collared = worn(check(30, 36), { collar: [44, 30, 26] }); assert(WP.cutPhoto(collared, WP.guessDots(collared, 'shirt', null), 'shirt').trim, 'a collar of other cloth');
+for (const [name, cloth] of [['plain cloth', () => [90, 110, 140]], ['one print', (x, y) => Math.hypot(x, y - 180) < 24 ? [240, 220, 60] : [60, 80, 120]], ['spots at random', (x, y) => Math.sin(x * 0.31 + Math.sin(y * 0.17) * 3) + Math.sin(y * 0.23 + Math.sin(x * 0.11) * 4) > 0.9 ? [200, 90, 60] : [60, 80, 120]]]) { const img = worn(cloth); assert(!WP.cutPhoto(img, WP.guessDots(img, 'shirt', null), 'shirt').size, name + ' has no repeat'); }
 const cutBefore = new Set();
 for (const tone of [[240, 205, 180], bare, [138, 90, 64], [74, 48, 41]]) for (const hint of [null, '#6f4f3c', '#a0522d', '#4f3426']) for (const touching of [false, true]) {
   const img = brownShirt(tone, touching), d = WP.guessDots(img, 'shirt', hint), what = 'brown print, skin ' + tone + ', ' + hint + (touching ? ', sleeves touch the body' : ''); near4(d, [[88, 160], [212, 160], [212, 262], [88, 262]], 22, what);
   assert(d[4][1] * 400 > 84 && d[4][1] * 400 < 130 && Math.abs(d[4][0] * 300 - 150) < 14, 'the blue dot is on the neck, ' + what + ': ' + d[4].map(v => v.toFixed(2)));
   const same = tone + String(touching) + JSON.stringify([...d]); if (cutBefore.has(same)) continue; cutBefore.add(same);   /* the same picture and dots give the same cut */
-  const cut = WP.cutPhoto(img, d, 'shirt'); let skinny = 0; for (let i = 0; i < 12; i++) for (let j = 0; j < 8; j++) { const c = px(cut.side, 0.46 + i * 0.007, 0.02 + j * 0.012); if (tone[0] > 200 && c[0] > 190) skinny++; } assert(skinny < 20, 'no skin in the open neck, ' + what + ': ' + skinny);
+  const cut = WP.cutPhoto(img, d, 'shirt'); let skinny = 0; if (cut.side) for (let i = 0; i < 12; i++) for (let j = 0; j < 8; j++) { const c = px(cut.side, 0.46 + i * 0.007, 0.02 + j * 0.012); if (tone[0] > 200 && c[0] > 190) skinny++; } assert(skinny < 20, 'no skin in the open neck, ' + what + ': ' + skinny);
 }
 /* what a photo says is only a guess: a number from the shop always wins, and nothing odd gets in */
 const sized_ = more => WP.makeGarment(Object.assign({ id: 'own_s', kind: 'shirt', cloth: 'cotton', color: '#123456', person: 'male', sizes: [{ size: 'M', chest: 110 }, { size: 'XL', chest: 126 }] }, more)), at_ = (g, size) => g.sizes.male[size];

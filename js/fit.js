@@ -264,7 +264,44 @@
 
   /* Returns mesh parts for one garment at one size. `layer` adds clearance for outer pieces. */
   WP.buildGarment = function (g, size, shape, presentation, opts) {
-    opts = opts || {};
+    const parts = cutGarment(g, size, shape, presentation, opts || {});
+    return parts.cloth && WP.fall && (opts || {}).fall !== false ? drop(parts, g, size, shape, presentation, opts || {}) : parts;
+  };
+  const lain = new Map(), marks = a => { const b = new Uint32Array(a.buffer, a.byteOffset, a.length); let v = 2166136261; for (let i = 0; i < b.length; i++) v = Math.imul(v ^ b[i], 16777619) ^ (v >>> 13); return v; };
+  /* The cut clothes get weight and come to rest on the body and on what is worn under them (see drape.js). */
+  function drop(parts, g, size, shape, presentation, opts) {
+    const f = WP.frame(shape, presentation), d = WP.figure(f.figure), stuff = clothOf(g), base = parts.cloth, pos = [], nor = [], gap = [];
+    let low = 1e9; for (let i = 1; i < base.pos.length; i += 3) low = Math.min(low, base.pos[i]);
+    const put = (p, n, i, far) => { pos.push(p[i], p[i + 1], p[i + 2]); nor.push(n[i], n[i + 1], n[i + 2]); gap.push(far); };
+    for (let i = 0; i < d.part.length; i++) if (d.rep[i] === i && f.positions[i * 3 + 1] > low - 6 && f.positions[i * 3 + 1] < f.y.neck + 6) put(f.positions, f.normals, i * 3, base.floor !== undefined && f.positions[i * 3 + 1] < 11.5 ? 1.6 : 0.55);   /* trousers fall over shoes */
+    /* A trouser leg comes to rest where the foot gets too wide for it: on top of the shoe, a little lower at the heel. A
+       wide leg falls over the shoe, down to the ground. */
+    if (base.floor !== undefined) {
+      const P = base.pos, seen = new Set(); let round = 0;
+      for (let e = 0; e < base.idx.length; e++) { const a = base.idx[e] * 3, b = base.idx[e % 3 === 2 ? e - 2 : e + 1] * 3, k = Math.min(a, b) + '_' + Math.max(a, b); if (P[a] > 0 && P[a + 1] < low + 0.1 && P[b + 1] < low + 0.1 && !seen.has(k)) { seen.add(k); round += Math.hypot(P[a] - P[b], P[a + 2] - P[b + 2]); } }
+      for (let y = 2; y < low + 3; y += 0.5) {
+        const box = [1e9, -1e9, 1e9, -1e9]; for (let i = 0; i < f.positions.length; i += 3) if (f.positions[i] > 0 && Math.abs(f.positions[i + 1] - y) < 0.8) { box[0] = Math.min(box[0], f.positions[i]); box[1] = Math.max(box[1], f.positions[i]); box[2] = Math.min(box[2], f.positions[i + 2]); box[3] = Math.max(box[3], f.positions[i + 2]); }
+        const a = (box[1] - box[0]) / 2 + 1, b = (box[3] - box[2]) / 2 + 1; base.floor = [y, (box[2] + box[3]) / 2, y > 3 ? 0.3 : 0];
+        if (Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))) <= round) break;
+      }
+    }
+    /* how far the two legs stand out to the front and the back, at each centimetre: a skirt or a long top hangs from leg to leg */
+    let span = null;
+    if (base.side === undefined && low < f.I - 1) {
+      const y = Math.floor(low - 4), front = [], back = []; for (let h = y; h < f.I + 2; h++) { const c = f.legCentre(1, Math.min(h, f.I - 1.5)), ring = f.legRing(1, Math.min(h, f.I - 1.5), f.legAt(Math.min(h, f.I - 1.5)).C, 32).map(q => q[2]); front.push(Math.max(...ring)); back.push(Math.min(...ring)); span = { wide: Math.abs(c[0]) * 0.8, mid: c[1] }; }
+      Object.assign(span, { y, front, back, deep: 1.6 });
+    }
+    (opts.over || []).forEach(p => { if (p.fabric && p.fabric.panel !== 'plain') for (let i = 0; i < p.pos.length; i += 3) put(p.pos, p.nor, i, 0.45 + stuff.thick); });
+    const solid = { pos: new Float32Array(pos), nor: new Float32Array(nor), gap: new Float32Array(gap), span };
+    /* the same clothes on the same body lie the same: what fell before is kept for a while */
+    const key = [g.kind, g.cloth, stuff.soft, stuff.thick, JSON.stringify(drawnSizes(g, size, opts.real || shape, presentation)), base.idx.length, marks(base.pos), marks(base.hold), marks(solid.pos), marks(solid.gap)].join();
+    let fell = lain.get(key); if (fell) lain.delete(key); else fell = WP.fall(base, stuff, solid);
+    lain.set(key, fell); if (lain.size > 12) lain.delete(lain.keys().next().value);
+    const out = Object.assign(WP.carry(parts, base, fell), { fell });
+    Object.keys(parts).forEach(k => { if (isNaN(k)) out[k] = parts[k]; });
+    return out;
+  }
+  function cutGarment(g, size, shape, presentation, opts) {
     const real = opts.real || shape;
     const f = WP.frame(shape, presentation), gm = drawnSizes(g, size, real, presentation), stuff = clothOf(g);
     const parts = [], color = g.color, map = opts.strain !== false;
@@ -399,7 +436,7 @@
       });
     }
     return parts;
-  };
+  }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = WP;
 })(typeof window !== 'undefined' ? window : globalThis);

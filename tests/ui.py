@@ -697,7 +697,7 @@ async def shop(b, photos=False, links=False):
             await wait(500); again = (await stored())[-1]
             if again['color'] != '#aabbcc': break
         row = await pg.evaluate('''async id => { const db = await new Promise(ok => { const r = indexedDB.open('wearperfect', 1); r.onsuccess = () => ok(r.result); }), r = db.transaction('photos').objectStore('photos').get(id); return new Promise(ok => { r.onsuccess = () => ok([r.result.made, JSON.stringify(r.result.frontPhoto.dots)]); }); }''', again['photo'])
-        check('clothes from an earlier version repair themselves', again['color'] != '#aabbcc' and again.get('short') is True and row[0] == 3 and abs(json.loads(row[1])[0][0] - json.loads(old)[0][0]) < 0.06, str([again['color'], again.get('short'), row, old]))
+        check('clothes from an earlier version repair themselves', again['color'] != '#aabbcc' and again.get('short') is True and row[0] == 4 and abs(json.loads(row[1])[0][0] - json.loads(old)[0][0]) < 0.06, str([again['color'], again.get('short'), row, old]))
         await pg.close()
 
         # on a phone

@@ -55,7 +55,11 @@
   function dye(w, h, res, colour, grain, cross) {
     const c = document.createElement('canvas'); c.width = c.height = res;
     const g = c.getContext('2d'), next = steady(7), tile = colour.tile;
-    if (tile) { const a = WP.TILE * res / w, b = WP.TILE * res / h; g.imageSmoothingQuality = 'high'; for (let y = res; y > -1; y -= b) for (let x = 0; x < res; x += a) g.drawImage(tile, x, y - b, a + 0.5, b + 0.5); }
+    if (tile) {   /* a check lies as on the photo: `at` is what belongs on the middle of the front, at the hem */
+      const [cm, rise] = colour.size || [WP.TILE, WP.TILE], [x0, y0] = colour.size ? [w / 4 - colour.at[0], colour.at[1]] : [0, 0], p = g.createPattern(tile, 'repeat');
+      p.setTransform(new DOMMatrix([cm / tile.width * res / w, 0, 0, rise / tile.height * res / h, x0 * res / w, res - y0 * res / h]));
+      g.imageSmoothingQuality = 'high'; g.fillStyle = p; g.fillRect(0, 0, res, res);
+    }
     else { g.fillStyle = colour; g.fillRect(0, 0, res, res); }
     if (tile) { grain *= 0.3; cross = null; }   /* a photo shows its own threads */
     const img = g.getImageData(0, 0, res, res), d = img.data;
@@ -100,9 +104,11 @@
     return [d, r];
   };
 
-  /* Folds that run from under each arm, and those a loose hem makes. `half` is the width of front or back. */
+  /* The large folds are in the cloth itself (see drape.js); these are the small ones that are too fine for it.
+     They run from under each arm and up from the hem. `half` is the width of front or back. */
+  const FINE = 0.3;
   function hang(r, half, h, seed, c) {
-    const next = steady(seed), pit = h * 0.66, strong = c.fold, wide = c.wide;
+    const next = steady(seed), pit = h * 0.66, strong = c.fold * FINE, wide = c.wide * 0.8;
     [0, half].forEach((x, back) => {
       [[1, 0], [half - 1, 1]].forEach(([from, right]) => {
         const to = d => x + (right ? half - d : d);
@@ -112,15 +118,13 @@
         r.fold(to(1), pit - 12, to(9), h * 0.2, 1.8 * wide, 0.28 * strong, right ? -1 : 1);
       });
       for (let i = 0; i < 6; i++) { const a = x + half * (0.1 + 0.16 * i + 0.05 * next()); r.fold(a, -6, a + (next() - 0.5) * 7, h * (0.28 + 0.2 * next()), (1.5 + next()) * wide, (0.24 + 0.2 * next()) * strong, (next() - 0.5) * 3); }
-      if (back) for (let i = 0; i < 4; i++) { const y = h * (0.3 + i * 0.05); r.fold(x + half * 0.22 + next() * 4, y, x + half * 0.78 - next() * 4, y + (next() - 0.5) * 3, 1 * wide, 0.28 * strong, -1.5 - next() * 1.5); }
     });
     creases(r, half * 2, h, seed + 1, c);
   }
-  /* Linen is never quite smooth: many short creases in every direction. */
+  /* Linen is never quite smooth: many short creases in every direction. Shirt cotton has some, polyester and wool none. */
   function creases(r, w, h, seed, c) {
-    if (!c.creased) return;
-    const next = steady(seed);
-    for (let i = 0; i < w * h / 60; i++) { const x = next() * w, y = next() * h, a = next() * Math.PI, l = 3 + next() * 6; r.fold(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.35 + next() * 0.3, (next() - 0.35) * 0.14, next() * 2 - 1); }
+    const much = Math.min(1.2, (c.crease - 0.012) / 0.028), next = steady(seed); if (!(much > 0)) return;
+    for (let i = 0; i < w * h / 60 * much; i++) { const x = next() * w, y = next() * h, a = next() * Math.PI, l = 3 + next() * 6; r.fold(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, 0.35 + next() * 0.3, (next() - 0.35) * (0.08 + 0.06 * much), next() * 2 - 1); }
   }
   const sideSeams = (c, r, w, h, strength) => [0, w / 2, w].forEach(x => { c.line([[x, 0], [x, h]], 0.35, DARK + strength); r.seam(x, 0, x, h, 0.3, 0.08); });
   const stitched = (c, r, w, y, gap) => [y, y + gap].forEach(v => { r.seam(0, v, w, v, 0.22, 0.055); c.line([[0, v], [w, v]], 0.13, DARK + '.22)', [0.35, 0.18]); });
@@ -129,7 +133,7 @@
 
   /* Creases of a long sleeve: round the elbow, and running down to the wrist. */
   function elbow(r, h, c) {
-    const next = steady(31), at = h / 2, strong = c.fold / 1.15, wide = c.wide;
+    const next = steady(31), at = h / 2, strong = c.fold * FINE, wide = c.wide;
     for (let i = 0; i < 6; i++) { const y = at - 9 + i * 3.6, left = i % 2; r.fold(left ? 0 : 15, y, left ? 23 : 38, y + (left ? 5 : -5) + next() * 2, 1.35 * wide, (0.3 + next() * 0.14) * strong, 1.5 - next() * 3); }
     for (let i = 0; i < 6; i++) { const x = 3 + i * 6; r.fold(x, 5, x + next() * 6 - 3, 17 + next() * 6, 0.9 * wide, (0.24 + next() * 0.14) * strong, next() * 2 - 1); r.fold(x + 2, h - 18, x + next() * 8 - 4, h - 2, 1.3 * wide, (0.2 + next() * 0.14) * strong, next() * 2 - 1); }
     creases(r, 38, h, 33, c);
@@ -143,7 +147,7 @@
   };
   const shortSleeve = (colour, cloth) => {
     const w = 38, h = 24, [c, r] = paper(w, h, colour, cloth, true), next = steady(5);
-    for (let i = 0; i < 7; i++) { const x = 2 + i * 5.4; r.fold(x, 1 + next() * 4, x + 5 - next() * 10, 15 + next() * 6, 1.1 * cloth.wide, (0.2 + next() * 0.16) * cloth.fold, next() * 2 - 1); }
+    for (let i = 0; i < 7; i++) { const x = 2 + i * 5.4; r.fold(x, 1 + next() * 4, x + 5 - next() * 10, 15 + next() * 6, 1.1 * cloth.wide, (0.2 + next() * 0.16) * cloth.fold * FINE, next() * 2 - 1); }
     creases(r, w, h, 35, cloth);
     stitched(c, r, w, 1.8, 0.6);
     return [c, r];
@@ -172,6 +176,9 @@
     if (back) for (let i = 0; i < 3; i++) { const y = h * 0.42 + i * 3.2; r.fold(x + 3, y, x + p - 4, y + next() * 4 - 2, 1 * wide, 0.22 * k, 1.4 - next() * 2.8); }
     else for (let i = 0; i < 3; i++) r.fold(x + p - 1, h * 0.76 + i * 1.5, x + 6 + next() * 4, h * 0.73 + i * 5, 1 * wide, 0.22 * k, 1.2);
   };
+
+  /* Collar, cuffs and bands in the cloth of the rest. */
+  const plainCloth = (colour, cloth) => paper(40, 20, colour, cloth, true);
 
   const DRAW = {
     tee: { body: (colour, cloth) => plainTop(colour, cloth, 72), sleeve },
@@ -259,7 +266,7 @@
       body: (colour, cloth) => legs(colour, cloth, 104, (c, r, x, back, i, next, p, wide, k) => {
         legFolds(r, x, 104, back, next, p, wide, k);
         /* pressed crease down the middle of the leg, in cloth that holds one */
-        if (cloth.fold < 1.2 && cloth.stretch < 0.09 && !cloth.creased) { const m = x + p * 0.5; r.fold(m, -6, m, back ? 100 : 92, 0.45, 0.24, 0); c.line([[m, 0], [m, 88]], 0.16, LIGHT + '.10)'); c.line([[m + 0.25, 0], [m + 0.25, 88]], 0.16, DARK + '.10)'); }
+        if (cloth.fold < 1.2 && cloth.stretch < 0.09 && cloth.crease < 0.03) { const m = x + p * 0.5; r.fold(m, -6, m, back ? 100 : 92, 0.45, 0.24, 0); c.line([[m, 0], [m, 88]], 0.16, LIGHT + '.10)'); c.line([[m + 0.25, 0], [m + 0.25, 88]], 0.16, DARK + '.10)'); }
         if (!back) { const q = [[x + 9, 104], [x + 1, 87]]; c.line(q, 0.34, DARK + '.36)'); r.seam(...q[0], ...q[1], 0.35, 0.16); if (!i) c.line([[x + p - 3.4, 104], [x + p - 3.4, 92], [x + p - 3.2, 87, x + p - 0.4, 85.5]], 0.15, DARK + '.24)'); }
         else { const q = [[x + 8, 90], [x + 21, 90.6]]; c.line(q, 0.4, DARK + '.42)'); r.seam(...q[0], ...q[1], 0.35, 0.18); c.line([[x + 14.5, 104], [x + 14.5, 94]], 0.2, DARK + '.24)'); }
         c.line([[x, 3.6], [x + p, 3.6]], 0.12, DARK + '.12)');
@@ -332,7 +339,7 @@
   }
   /* The material for one part of a garment. In the fit map the folds stay but the zone's colour shows. */
   WP.fabric = function (THREE, fabric, sharp) {
-    const { kind, colour, painted, hard, panel, long } = fabric, cloth = WP.cloth(fabric.cloth), draw = !hard && (DRAW[kind] || DRAW.tee)[panel];
+    const { kind, colour, painted, hard, panel, long } = fabric, cloth = WP.cloth(fabric.cloth), draw = !hard && (panel === 'cloth' ? plainCloth : (DRAW[kind] || DRAW.tee)[panel]);
     const photo = (!painted && draw && fabric.photo && WP.PHOTOS && WP.PHOTOS.get(fabric.photo)) || null, sides = photo && panel === 'body' ? [photo.front, photo.back] : [null, null], from = photo ? fabric.photo : '';
     return keep(['cloth', kind, cloth.id, panel, painted || hard ? '' : colour, painted, hard, long, from].join('/'), () => {
       const look = { vertexColors: true, roughness: hard ? 0.35 : cloth.rough, metalness: 0, side: THREE.DoubleSide };

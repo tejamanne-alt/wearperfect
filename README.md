@@ -29,7 +29,10 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   of the clothes or of the people they are for. Then you pick what it is made of, out of fourteen cloths
   (`js/clothes.js`). The cloth decides how much room the garment needs, how far it can stretch, whether
   spare cloth stands out (leather) or falls into folds (silk), and how it looks. Only the chest or waist
-  has to be filled in. What is left out is guessed for the picture, shown grey in Tight spots, and never
+  has to be filled in. On the figure the clothes really fall (`js/drape.js`): each is cut in the size on its chart, gets
+  weight, slides down until the body or what is worn under it holds it, and what is spare lies in folds. How many and how
+  deep depends on the cloth: silk flows, linen creases, denim and leather stand. A hem ends where the chart says, and trousers
+  that are too long gather on the shoes. What is left out is guessed for the picture, shown grey in Tight spots, and never
   judged. Jackets and coats go over everything else.
   Shop charts come in many shapes, so the app reads both units in one cell (20.5" (52.0 cm)), parts of an inch,
   sizes across the top or down the side, and charts that mix flat and round places. A sleeve measured from the back of
@@ -48,7 +51,8 @@ A working prototype of the Meshy-based humanoid architecture, plus the database 
   size is enough). Clothes kept from before this rule stay in the list, and can be worn once their table is added.
   A photo puts the real cloth, colour and print on the figure (`js/photo.js`). The app guesses which photo is the front
   and which the back, and where the garment is in it; five dots can be dragged to correct that, and a short text under the photo says what each dot is for. From a photo of trousers
-  only the cloth is taken. A collar, cuffs and bands of another plain colour keep that colour. Bare arms in the photo mean
+  only the cloth is taken. A check, a stripe or a print that repeats is read from the whole garment as one clean piece, in its
+  true size, and laid on everything, collar and cuffs too; so no arm, button or fold of the photo comes along. A collar, cuffs and bands of another plain colour keep that colour. Bare arms in the photo mean
   short sleeves, and a photo from head to toe says how long the clothes are; both are only guesses for what nobody gave a
   number for, and "Sleeves: Long or Short" can be changed in the form. On a computer the figure wears
   the new clothes while the form is open, marked "Not saved yet"; on a phone a small picture shows them. Photos kept by an earlier version are cut again on the next visit. Photos are cut in the browser and kept there (`wearperfect`, a small IndexedDB); photos from
@@ -102,6 +106,10 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
   green shirt with a white print, a plain strip of buttons and white trousers was added by the owner and came out wrong: a giant
   print on long sleeves. It is now found whole, and the other 49 photos were compared before and after: none got worse. The
   tests draw their own photos, with people from very light to very dark skin.
+- Clothes that fall: every garment of the app was tried on every body type it is made for. Hems end within 1.1 cm of the size
+  chart, no cloth is added, and nothing goes through the skin except a little where thighs touch. Silk, viscose, cotton, linen,
+  polyester, denim and leather each fold in their own way, softest to stiffest. How natural it looks was judged by eye, on
+  pictures from three sides, not against photos of real people in the same clothes.
 - Database checks pass on Postgres 16 with stand-ins for Supabase auth and storage. Not run on Supabase.
 - The Blender script was run (bpy 5.3) on a textured male and female Meshy export and on the
   development mannequins. On the Meshy pair the files pass the in-app checker apart from the
@@ -113,12 +121,13 @@ Database checks, on a throwaway plain Postgres only, never on a Supabase project
 - Retopology and weight-paint review. Separate sculpted models for each body type.
 - The figures and their clothes have not been tried on a real iPhone. That the figure comes back after the phone took the
   graphics memory away was checked in Chrome only, by taking it away on purpose.
-- Cloth simulation and collision.
+- Clothes fall on a figure that stands still: nothing moves when it turns, and cloth is only kept from running through
+  itself where it hangs round the body. Clothes too small to close are shown as they were cut, standing open.
 - Real size charts for the clothes that come with the app. The ones in `js/fit.js` are generic samples,
   and the app says so. Replace them with a shop's chart of the clothes themselves (measured flat, not body
   sizes). Until then a chart can be pasted under "Add your own clothes".
 - A photo changes the cloth, not the cut: there are no hoods, lapels, pleats or trims, and one neckline for each kind.
-  Collars and cuffs are one plain colour. Sleeves repeat a piece of the cloth, mirrored, so a large print does not run on
+  Collars and cuffs are one plain colour, or made of the same cloth. Without a pattern that repeats, sleeves show a piece of the cloth, mirrored, so a large print does not run on
   from the front. Without a photo of the back, a
   piece of the front's cloth is repeated there, without a print that is only on the front. The sides, which no photo shows, are filled in. An arm that reaches in
   front of the clothes is filled with cloth; hands held before the middle, hair or a bag can still show, and a person who stands turned away hides part of a print. On trousers the pockets

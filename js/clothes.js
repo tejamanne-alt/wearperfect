@@ -10,24 +10,26 @@
      stretch: how much longer it gets before it stops, as a share of its size.
      thick:   in cm. Thick cloth takes up room inside.
      soft:    0 stands away from the body like card, 1 falls straight down in folds.
+     slip:    how well it holds on to what it lies on; silk slides, wool and fleece do not.
+     crease:  how much it creases when it is worn, as a share of its length: linen a lot, polyester hardly.
      The rest is how it looks: threads, how strong its creases are, and how dull it is.
      These are usual values for each kind of cloth, not measurements of one roll. */
-  const cloth = (id, name, stretch, thick, soft, look) => Object.assign({ id, name, stretch, thick, soft, weave: null, grain: 0.05, fold: 1, wide: 1, rough: 0.88 }, look);
+  const cloth = (id, name, stretch, thick, soft, look) => Object.assign({ id, name, stretch, thick, soft, slip: 0.45, crease: 0.015, weave: null, grain: 0.05, fold: 1, wide: 1, rough: 0.88 }, look);
   WP.CLOTHS = [
-    cloth('jersey', 'T-shirt cotton', 0.18, 0.08, 0.55, { grain: 0.055 }),
-    cloth('cotton', 'Shirt cotton', 0.02, 0.05, 0.45, { weave: 'check', fold: 1.15 }),
-    cloth('linen', 'Linen', 0.015, 0.06, 0.4, { weave: 'slub', grain: 0.07, fold: 1.25, creased: true, rough: 0.94 }),
-    cloth('polyester', 'Polyester', 0.03, 0.05, 0.65, { weave: 'fine', grain: 0.02, fold: 0.9, rough: 0.6 }),
-    cloth('viscose', 'Viscose (rayon)', 0.03, 0.04, 0.9, { grain: 0.03, fold: 1.1, wide: 1.25, rough: 0.7 }),
-    cloth('silk', 'Silk or satin', 0.01, 0.03, 1, { grain: 0.012, fold: 1.3, wide: 1.4, rough: 0.36 }),
-    cloth('denim', 'Denim, no stretch', 0.01, 0.12, 0.15, { weave: 'twill', grain: 0.16, rough: 0.95 }),
-    cloth('sdenim', 'Stretch denim', 0.05, 0.1, 0.25, { weave: 'twill', grain: 0.16, rough: 0.95 }),
-    cloth('wool', 'Suit wool', 0.03, 0.08, 0.5, { weave: 'finetwill', grain: 0.07, fold: 0.8, rough: 0.92 }),
-    cloth('knit', 'Knitted wool', 0.25, 0.35, 0.5, { weave: 'knit', grain: 0.06, fold: 0.7, wide: 1.5, rough: 1 }),
-    cloth('fleece', 'Fleece', 0.12, 0.3, 0.3, { grain: 0.11, fold: 0.6, wide: 1.5, rough: 1 }),
-    cloth('sport', 'Sports stretch', 0.35, 0.07, 0.6, { weave: 'fine', grain: 0.015, fold: 0.35, rough: 0.55 }),
-    cloth('leather', 'Leather', 0.02, 0.14, 0.05, { weave: 'pebble', grain: 0.03, fold: 0.85, wide: 0.8, rough: 0.42 }),
-    cloth('ponte', 'Thick jersey', 0.10, 0.1, 0.5, { grain: 0.045 })
+    cloth('jersey', 'T-shirt cotton', 0.18, 0.08, 0.55, { crease: 0.012, grain: 0.055 }),
+    cloth('cotton', 'Shirt cotton', 0.02, 0.05, 0.45, { crease: 0.024, weave: 'check', fold: 1.15 }),
+    cloth('linen', 'Linen', 0.015, 0.06, 0.4, { crease: 0.04, weave: 'slub', grain: 0.07, fold: 1.25, rough: 0.94 }),
+    cloth('polyester', 'Polyester', 0.03, 0.05, 0.65, { crease: 0.008, slip: 0.3, weave: 'fine', grain: 0.02, fold: 0.9, rough: 0.6 }),
+    cloth('viscose', 'Viscose (rayon)', 0.03, 0.04, 0.9, { crease: 0.014, slip: 0.3, grain: 0.03, fold: 1.1, wide: 1.25, rough: 0.7 }),
+    cloth('silk', 'Silk or satin', 0.01, 0.03, 1, { crease: 0.01, slip: 0.15, grain: 0.012, fold: 1.3, wide: 1.4, rough: 0.36 }),
+    cloth('denim', 'Denim, no stretch', 0.01, 0.12, 0.15, { crease: 0.016, weave: 'twill', grain: 0.16, rough: 0.95 }),
+    cloth('sdenim', 'Stretch denim', 0.05, 0.1, 0.25, { crease: 0.014, weave: 'twill', grain: 0.16, rough: 0.95 }),
+    cloth('wool', 'Suit wool', 0.03, 0.08, 0.5, { crease: 0.009, weave: 'finetwill', grain: 0.07, fold: 0.8, rough: 0.92 }),
+    cloth('knit', 'Knitted wool', 0.25, 0.35, 0.5, { crease: 0.006, slip: 0.7, weave: 'knit', grain: 0.06, fold: 0.7, wide: 1.5, rough: 1 }),
+    cloth('fleece', 'Fleece', 0.12, 0.3, 0.3, { crease: 0.006, slip: 0.8, grain: 0.11, fold: 0.6, wide: 1.5, rough: 1 }),
+    cloth('sport', 'Sports stretch', 0.35, 0.07, 0.6, { crease: 0.006, weave: 'fine', grain: 0.015, fold: 0.35, rough: 0.55 }),
+    cloth('leather', 'Leather', 0.02, 0.14, 0.05, { crease: 0.014, slip: 0.35, weave: 'pebble', grain: 0.03, fold: 0.85, wide: 0.8, rough: 0.42 }),
+    cloth('ponte', 'Thick jersey', 0.10, 0.1, 0.5, { crease: 0.007, grain: 0.045 })
   ];
   WP.cloth = id => WP.CLOTHS.find(c => c.id === id) || WP.CLOTHS[0];
   /* "Does not stretch. Thick and stiff." */

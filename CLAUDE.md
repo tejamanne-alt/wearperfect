@@ -29,7 +29,8 @@ The automated checks do not judge how the figure looks.
 | `js/photo.js` | A photo to cloth: guesses the dots, cuts the garment out, keeps photos in the browser |
 | `api/shop.js`, `api/_lib/` | The server function that reads one product page or photo; the only server code |
 | `js/tailor.js` | Cuts the clothes for the real figures: shape, collars, cuffs, bands, buttons |
-| `js/fabric.js` | Draws the cloth: weave, folds, seams, pockets |
+| `js/drape.js` | Lets the cut clothes fall: weight, folds, what holds them. Plain numbers, no three.js |
+| `js/fabric.js` | Draws the cloth: weave, creases, seams, pockets |
 | `js/scene.js` | three.js stage, garments on the figure, measuring tape |
 | `js/app.js` | Screen, state and saved looks |
 | `js/extras.js`, `js/glbcheck.js` | Accessories; GLB asset checker |
@@ -56,6 +57,18 @@ and the folds by softness (`WP.hang`), and `useUp` then makes the folds just dee
 always equals the chart. Worn order is bottom, top or dress, then `outer`: each layer gets the outline of the
 one inside it, and `WP.underneath` leaves out what is covered.
 
+Then the clothes fall (`js/drape.js`, called by `drop` in `js/fit.js`). `cutTop`, `cutSkirt` and `cutJeans` also return
+`cloth`: the whole garment as one joined sheet (`oneCloth`, tidied by `tidy` and `mend`), with what holds it (`hold`) and how
+long its threads are (`length`). `WP.fall` gives every point weight, and `WP.carry` moves the drawn pieces along with the
+sheet. The sheet must stay whole: a flipped or torn triangle there shows as a tear. Lengths come from the chart and may not
+stretch: `rope` ties each point to where the cloth is held, and half the way over a chest or belly is taken off below
+(`hangs`), so hems end where the chart says. Nothing may ever make cloth longer to fit. `inOrder` keeps folds from
+running through each other, `span` lets a skirt hang from leg to leg, `floor` rests a trouser leg on the shoe.
+The type of cloth steers it: `soft` and `thick` the folds, `slip` how well it holds on, `crease` how worn it looks (also in
+`js/fabric.js`). `over` is what is worn underneath. Clothes that stand open (`cloth: null`) and the small pictures
+(`fall: false`) do not fall. Results are kept (`lain`), so the same clothes on the same body cost nothing the second time.
+The same input must always give the same folds: no random numbers.
+
 A garment someone adds is a plain record (`g.own`) that goes through `WP.cleanSpec` every time it is read, because
 it may come from storage or a shared look. Its `guessed` measurements are drawn but never judged. List its sizes with
 `WP.sizesOf`, never with `Object.keys`, which puts size 00 after 16.
@@ -81,6 +94,10 @@ shop is untrusted: it goes in with `textContent`. A garment record carries `shop
 IndexedDB. Nothing is worn without its size chart (`needsChart`, `noChart`): something from a shop has only the chart to fill in, something at
 home can also be measured. `unsized` is left on clothes kept from before that rule, and is used for the small picture that checks the dots; such
 garments use the sizes `~0` to `~13`, which are only for drawing: never show or judge them.
+
+`repeatOf` in `js/photo.js` looks for a check, stripe or print that repeats: it finds the step in each direction, follows it over
+the cloth, straightens it, and averages all repeats to one clean `tile` (`size` and `at` in cm). When it is sure, there is no
+`side` at all and the tile covers everything, collar and cuffs too. When in doubt it must say no: a wrong repeat is worse than none.
 
 `WP.guessDots` finds the garment, `WP.cutPhoto` flattens it. `side` is laid on the front or back of the garment, `tile` on
 everything else; legs use only `tile`. It must never take a face or an arm for clothes, for any skin: `skin` and the tests in
@@ -148,9 +165,9 @@ When a phone takes the graphics memory back, three.js restores itself but draws 
 `webglcontextrestored`, and also when the page is shown again. If the memory stays away, a button reloads the page.
 
 ## Known issues
-- After a slider stops, cutting the clothes again takes about 0.2 s (more on a slow phone). While it
+- After a slider stops, cutting the clothes again and letting them fall takes about 0.4 s for each garment (more on a slow phone). While it
   moves, the clothes already cut follow the skin (`WP.follower`), about 8 ms a step. With a jacket over a shirt
-  and trousers the cutting takes about 0.4 s.
+  and trousers it takes more than a second.
 - When a top is so small that it stands open over trousers, a few specks of skin show under the trouser band.
 
 ## Online
